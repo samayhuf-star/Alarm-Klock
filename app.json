@@ -14,7 +14,11 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Alarm Klock uses the camera for photo and QR wake-up missions.",
         "NSMotionUsageDescription": "Alarm Klock uses motion sensors for shake, tilt and squat missions.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": ["remote-notification"]
+      },
+      "entitlements": {
+        "aps-environment": "production"
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
@@ -54,6 +58,13 @@
       }
     },
     "plugins": [
+      [
+        "onesignal-expo-plugin",
+        {
+          "mode": "production",
+          "disableLocation": true
+        }
+      ],
       [
         "expo-audio",
         {
@@ -104,7 +115,9 @@
         "projectId": "e21bc4e3-e21d-4ca8-951e-66a795378119"
       },
       "privacyPolicyUrl": "https://machine.esamay.live/alarm-klock/privacy",
-      "supportUrl": "https://machine.esamay.live/alarm-klock/support"
+      "termsOfUseUrl": "https://machine.esamay.live/alarm-klock/terms",
+      "supportUrl": "https://machine.esamay.live/alarm-klock/support",
+      "oneSignalAppId": "PENDING"
     },
     "owner": "krosz",
     "updates": {

@@ -1,22 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, FlatList, Switch, Alert, StyleSheet, AppState, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar'; import * as Notifications from 'expo-notifications';
-import { Alarm } from './src/types'; import { loadAlarms, saveAlarms, loadStreak, saveStreak } from './src/store';
+import { Alarm } from './src/types'; import { loadAlarms, saveAlarms, loadStreak, saveStreak, loadFlowStage, saveFlowStage } from './src/store';
 import { pendingNativeAlarmId } from './src/native';
 import { initNotifications, scheduleAlarm, cancelAlarm, silenceFollowUps, nextRing } from './src/scheduler';
-import { initPurchases, showPaywall, openCustomerCenter, restore } from './src/purchases';
+import { initPurchases, openCustomerCenter, purchasesReady, restore } from './src/purchases';
+import { initOneSignal } from './src/onesignal';
 import { backupsPerAlarm, applyEdit, canAddAlarm, SLEEP_PRESETS, alarmFromDuration, isExpiredTemp, nextStreak, Streak } from './src/logic';
-import Edit from './src/Edit'; import Ring from './src/Ring'; import { C } from './src/theme';
-
-const PRIVACY_URL = 'https://machine.esamay.live/alarm-klock/privacy';
-const TERMS_URL = 'https://machine.esamay.live/alarm-klock/terms';
+import { FlowStage, visibleFlow } from './src/flow';
+import { PRIVACY_URL, TERMS_URL } from './src/legal';
+import Edit from './src/Edit'; import Ring from './src/Ring'; import Onboarding from './src/Onboarding'; import Paywall from './src/Paywall'; import { C } from './src/theme';
 
 const blank = (): Alarm => ({ id: String(Date.now()), hour: 7, minute: 0, label: '', enabled: true, days: [2, 3, 4, 5, 6], missions: ['math'], notifIds: [], gentle: true });
 
 export default function App() {
-  const [alarms, setAlarms] = useState<Alarm[]>([]); const [pro, setPro] = useState(false);
+  const [alarms, setAlarms] = useState<Alarm[]>([]); const [pro, setPro] = useState(false); const [proKnown, setProKnown] = useState(false);
+  const [stage, setStage] = useState<FlowStage | 'loading'>('loading'); const [manualPaywall, setManualPaywall] = useState(false);
   const [editing, setEditing] = useState<{ a: Alarm; isNew: boolean } | null>(null); const [ringing, setRinging] = useState<Alarm | null>(null); const [test, setTest] = useState<Alarm | null>(null);
   const [ok, setOk] = useState(true); const [streak, setStreak] = useState<Streak>({ count: 0, last: '' });
+  const paywallWait = React.useRef<((ok: boolean) => void) | null>(null);
 
   const persist = useCallback(async (next: Alarm[]) => { setAlarms(next); await saveAlarms(next); }, []);
   const solvedAt = React.useRef<Record<string, number>>({}); const ringingId = React.useRef<string | null>(null);
@@ -27,8 +29,26 @@ export default function App() {
     ringingId.current = a.id; setRinging(a); return cur;
   }), []);
 
+  const closeManual = (unlocked: boolean) => {
+    setManualPaywall(false);
+    const resolve = paywallWait.current; paywallWait.current = null; resolve?.(unlocked);
+  };
+  const openPaywall = () => {
+    if (pro) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => { paywallWait.current = resolve; setManualPaywall(true); });
+  };
+  const finishOnboarding = useCallback(async () => {
+    const next: FlowStage = pro ? 'app' : 'paywall';
+    await saveFlowStage(next); setStage(next);
+  }, [pro]);
+  const enterApp = useCallback(async () => { await saveFlowStage('app'); setStage('app'); }, []);
+  const unlockIntro = useCallback(async () => { setPro(true); await saveFlowStage('app'); setStage('app'); }, []);
+
   useEffect(() => {
-    initPurchases(setPro); initNotifications().then(setOk); loadStreak().then(setStreak);
+    initOneSignal();
+    initPurchases((isPro) => { setPro(isPro); setProKnown(true); });
+    loadFlowStage().then(setStage);
+    initNotifications().then(setOk); loadStreak().then(setStreak);
     loadAlarms().then(async (list) => {
       const live = list.filter((x) => !isExpiredTemp(x)); const out: Alarm[] = [];
       const backups = backupsPerAlarm(live); for (const x of live) out.push(x.enabled ? { ...x, notifIds: await scheduleAlarm(x, { backups }) } : x); // re-arm everything on launch
@@ -44,8 +64,12 @@ export default function App() {
     return () => { r.remove(); f.remove(); appSub.remove(); };
   }, []);
 
+  useEffect(() => {
+    if (stage === 'paywall' && pro) { saveFlowStage('app').then(() => setStage('app')); }
+  }, [stage, pro]);
+
   const save = async (a: Alarm, isNew: boolean) => {
-    if (isNew && !canAddAlarm(alarms.filter((x) => !x.temp).length, pro)) { if (!(await showPaywall())) return; }
+    if (isNew && !canAddAlarm(alarms.filter((x) => !x.temp).length, pro)) { if (!(await openPaywall())) return; }
     const edited = applyEdit(a); // sleep timers: recompute the exact fire time from the edited hour:minute
     const next = isNew ? [...alarms, edited] : alarms.map((x) => (x.id === a.id ? edited : x));
     const ids = await scheduleAlarm({ ...edited, notifIds: a.notifIds }, { backups: backupsPerAlarm(next) });
@@ -61,6 +85,14 @@ export default function App() {
     else { const ids = await scheduleAlarm(r, { skipTodayFollowUps: true, backups: backupsPerAlarm(alarms) }); await persist(alarms.map((x) => (x.id === r.id ? { ...x, notifIds: ids } : x))); }
     const ns = nextStreak(streak); setStreak(ns); await saveStreak(ns);
   };
+  const onRestore = async () => {
+    try {
+      if (!purchasesReady()) { Alert.alert('Purchases unavailable', 'The store is not connected yet.'); return; }
+      const unlocked = await restore();
+      if (unlocked) setPro(true);
+      else Alert.alert('No purchases found', 'This store account has no Alarm Klock Pro purchase to restore.');
+    } catch (e) { Alert.alert('Restore failed', e instanceof Error ? e.message : 'Restore did not finish.'); }
+  };
   const startSleep = (p: (typeof SLEEP_PRESETS)[number]) => {
     const t = alarmFromDuration(p.label, p.minutes);
     const at = `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`;
@@ -68,9 +100,13 @@ export default function App() {
   };
   if (test) return <Ring alarm={test} preview onSolved={() => setTest(null)} />;
   if (ringing) return <Ring alarm={ringing} onSolved={solved} />;
-  if (editing) return <Edit initial={editing.a} pro={pro} onSave={(a) => save(a, editing.isNew)} onCancel={() => setEditing(null)} onDelete={editing.isNew ? undefined : () => del(editing.a)} onNeedPro={showPaywall} onTest={setTest} />;
+  const flow = stage === 'loading' ? 'loading' : visibleFlow(stage, pro);
+  if (flow === 'loading' || (stage === 'paywall' && !proKnown)) return <View style={s.c}><StatusBar style="light" /><Text style={s.h}>Alarm Klock</Text></View>;
+  if (flow === 'onboarding') return <Onboarding onDone={finishOnboarding} />;
+  if (flow === 'paywall') return <Paywall onClose={enterApp} onUnlocked={unlockIntro} />;
+  const editor = editing ? <Edit initial={editing.a} pro={pro} onSave={(a) => save(a, editing.isNew)} onCancel={() => setEditing(null)} onDelete={editing.isNew ? undefined : () => del(editing.a)} onNeedPro={() => { void openPaywall(); }} onTest={setTest} /> : null;
 
-  return (<View style={s.c}><StatusBar style="light" />
+  const home = (<View style={s.c}><StatusBar style="light" />
     <Text style={s.h}>Alarm Klock</Text><Text style={s.sub}>{pro ? 'Pro unlocked' : 'Free plan · try Pro free for 7 days'}{streak.count > 0 ? `  ·  🔥 ${streak.count}-day streak` : ''}</Text>
     {!ok && <Text style={s.warn}>Notifications are off. Alarms cannot ring until you allow them in Settings.</Text>}
     <FlatList data={alarms}
@@ -79,7 +115,7 @@ export default function App() {
           <Pressable onPress={() => startSleep(p)} style={s.chip}><Text style={{ fontSize: 22 }}>{p.emoji}</Text><Text style={{ color: C.text, fontWeight: '800' }}>{p.minutes < 60 ? `${p.minutes}m` : `${p.minutes / 60}h`}</Text><Text style={{ color: C.dim, fontSize: 11 }}>{p.label}</Text></Pressable>)} /></View>} keyExtractor={(a) => a.id} contentContainerStyle={{ paddingBottom: 120 }}
       ListEmptyComponent={<Text style={{ color: C.dim, textAlign: 'center', marginTop: 60 }}>No alarms yet. Tap + to add one.</Text>}
       ListFooterComponent={<View style={{ marginTop: 16, paddingHorizontal: 8 }}>
-        <Text style={{ color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17 }}>Pro starts with a 7-day free trial, then renews automatically at the price shown on the Pro screen until you cancel. Cancel any time in your Apple ID subscription settings, at least 24 hours before the period ends.</Text>
+        <Text style={{ color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17 }}>Weekly, Monthly, and Yearly Pro include a 7-day free trial, then renew automatically at the price shown on the Pro screen until you cancel. Cancel any time in your Apple ID or Google Play subscription settings, at least 24 hours before the period ends. Lifetime is a one-time purchase and does not renew.</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 8 }}>
           <Pressable onPress={() => Linking.openURL(TERMS_URL)} hitSlop={8}><Text style={{ color: C.accent, fontSize: 12, fontWeight: '700' }}>Terms of Use</Text></Pressable>
           <Text style={{ color: C.dim, fontSize: 12 }}>  ·  </Text>
@@ -89,10 +125,11 @@ export default function App() {
           <Text style={s.lab}>{a.label || 'Alarm'} · {a.missions.length} mission{a.missions.length === 1 ? '' : 's'}{a.enabled ? ' · ' + nextRing(a) : ''}</Text></View>
         <Switch value={a.enabled} onValueChange={(v) => toggle(a, v)} trackColor={{ true: C.accent }} /></Pressable>)} />
     <View style={s.bar}>
-      <Pressable onPress={() => (pro ? openCustomerCenter() : showPaywall())} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : 'Go Pro'}</Text></Pressable>
+      <Pressable onPress={() => (pro ? openCustomerCenter() : void openPaywall())} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : 'Go Pro'}</Text></Pressable>
       <Pressable onPress={() => setEditing({ a: blank(), isNew: true })} style={s.fab}><Text style={{ fontSize: 34, color: '#1a1200', fontWeight: '800' }}>+</Text></Pressable>
-      <Pressable onPress={restore} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>Restore</Text></Pressable></View>
+      <Pressable onPress={onRestore} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>Restore</Text></Pressable></View>
   </View>);
+  return <View style={{ flex: 1 }}>{editor ?? home}{manualPaywall ? <View style={StyleSheet.absoluteFill}><Paywall onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
 }
 const s = StyleSheet.create({ c: { flex: 1, backgroundColor: C.bg, paddingTop: 70, paddingHorizontal: 20 }, h: { color: C.text, fontSize: 34, fontWeight: '900' }, sub: { color: C.accent, marginBottom: 16, fontWeight: '700' },
   warn: { color: C.accent2, marginBottom: 12 }, card: { backgroundColor: C.card, borderRadius: 20, padding: 18, marginBottom: 12, flexDirection: 'row', alignItems: 'center' },
