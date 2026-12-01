@@ -36,7 +36,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ],
     extra: {
       ...extra,
-      oneSignalAppId: process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID || extra.oneSignalAppId || 'PENDING',
+      oneSignalAppId: process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID || extra.oneSignalAppId || '72df0342-eee9-4149-ae02-e9e1276d9b83',
     },
   };
 };
