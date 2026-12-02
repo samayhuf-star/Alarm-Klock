@@ -12,7 +12,7 @@ function pluginName(plugin: Plugin): string {
   return Array.isArray(plugin) ? String(plugin[0]) : String(plugin);
 }
 
-/** OneSignal must be the first plugin. APNs mode follows the EAS profile so dev builds stay on sandbox. */
+/** APNs mode follows the EAS profile so dev builds stay on sandbox. */
 export default ({ config }: ConfigContext): ExpoConfig => {
   const mode = oneSignalMode(process.env.EAS_BUILD_PROFILE);
   const ios = config.ios ?? {};
@@ -30,10 +30,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       infoPlist: { ...infoPlist, UIBackgroundModes: existingModes },
       entitlements: { ...(ios.entitlements ?? {}), 'aps-environment': mode },
     },
-    plugins: [
-      ['onesignal-expo-plugin', { mode, disableLocation: true }],
-      ...plugins,
-    ],
+    // onesignal-expo-plugin is off for now: its Notification Service Extension needs an
+    // App Group that is not provisioned yet. react-native-onesignal still handles push.
+    plugins,
     extra: {
       ...extra,
       oneSignalAppId: process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID || extra.oneSignalAppId || '72df0342-eee9-4149-ae02-e9e1276d9b83',

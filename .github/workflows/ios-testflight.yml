@@ -35,6 +35,7 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       BUILD_NUMBER: ${{ inputs.build_number }}
       EXPO_NO_TELEMETRY: "1"
+      EAS_BUILD_PROFILE: production
       CI: "1"
     steps:
       - name: Check secrets
