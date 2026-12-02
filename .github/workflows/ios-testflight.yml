@@ -1,0 +1,136 @@
+name: iOS TestFlight (Mac runner)
+
+# Manual only. Builds the Expo app on a free GitHub macOS runner, signs it with
+# the App Store Connect API key (automatic signing, no Apple ID / 2FA) and uploads
+# it to TestFlight. Uploading to TestFlight is NOT a submission to App Review.
+#
+# Repository secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "CFBundleVersion (must be higher than the highest build in App Store Connect)"
+        required: true
+      app_dir:
+        description: "Folder with app.json"
+        required: false
+        default: "."
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: ${{ inputs.app_dir }}
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      EXPO_NO_TELEMETRY: "1"
+      CI: "1"
+    steps:
+      - name: Check secrets
+        working-directory: .
+        run: |
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then echo "::error::Repository secret $name is not set"; exit 1; fi
+          done
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install JS dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund || npm install --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+      - name: Load production env from eas.json
+        run: |
+          if [ -f eas.json ]; then
+            node -e '
+              const e = (require("./eas.json").build || {}).production || {};
+              for (const [k, v] of Object.entries(e.env || {})) if (v !== "") console.log(`${k}=${v}`);
+            ' >> "$GITHUB_ENV"
+          fi
+      - name: Expo prebuild (iOS)
+        run: npx expo prebuild --platform ios --clean --no-install
+      - name: Remove OneSignal extension / App Group if present
+        run: |
+          node -e '
+            const fs=require("fs"),path=require("path");
+            for (const f of fs.readdirSync("ios")) {
+              const d=path.join("ios",f);
+              if (!fs.statSync(d).isDirectory()) continue;
+              for (const g of fs.readdirSync(d)) if (g.endsWith(".entitlements")) {
+                const p=path.join(d,g); let s=fs.readFileSync(p,"utf8");
+                const n=s.replace(/\s*<key>com\.apple\.security\.application-groups<\/key>\s*<array>[\s\S]*?<\/array>/,"");
+                if (n!==s) { fs.writeFileSync(p,n); console.log("stripped app group from",p); }
+              }
+            }'
+          if [ -d ios/OneSignalNotificationServiceExtension ]; then echo "::error::OneSignal extension still generated; remove onesignal-expo-plugin from app config"; exit 1; fi
+      - name: Pod install
+        run: cd ios && pod install --repo-update
+      - name: Set build number
+        run: |
+          WS=$(ls -d ios/*.xcworkspace | head -1); NAME=$(basename "$WS" .xcworkspace)
+          echo "WORKSPACE=$WS" >> "$GITHUB_ENV"; echo "SCHEME=$NAME" >> "$GITHUB_ENV"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "ios/$NAME/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "ios/$NAME/Info.plist"
+          echo "Build number: $BUILD_NUMBER"
+      - name: Write App Store Connect key
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/app.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$RUNNER_TEMP/archive.log" 2>&1 || {
+              grep -E "error:|Signing|provisioning" "$RUNNER_TEMP/archive.log" | sort -u | head -n 60; tail -n 60 "$RUNNER_TEMP/archive.log"; exit 1; }
+          tail -n 15 "$RUNNER_TEMP/archive.log"
+      - name: Upload to TestFlight
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/app.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tail -n 60
+      - name: Remove key
+        if: always()
+        working-directory: .
+        run: rm -rf "$RUNNER_TEMP/keys"
