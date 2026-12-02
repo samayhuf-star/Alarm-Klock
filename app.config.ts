@@ -30,9 +30,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       infoPlist: { ...infoPlist, UIBackgroundModes: existingModes },
       entitlements: { ...(ios.entitlements ?? {}), 'aps-environment': mode },
     },
-    // onesignal-expo-plugin is off for now: its Notification Service Extension needs an
-    // App Group that is not provisioned yet. react-native-onesignal still handles push.
-    plugins,
+    // onesignal-expo-plugin adds the Notification Service Extension; its App Group
+    // (group.com.samay.alarmklock.onesignal) is now provisioned in the Apple account.
+    plugins: [...plugins, ['onesignal-expo-plugin', { mode }]],
     extra: {
       ...extra,
       oneSignalAppId: process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID || extra.oneSignalAppId || '72df0342-eee9-4149-ae02-e9e1276d9b83',
