@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { PurchasesPackage } from 'react-native-purchases';
 import { PRIVACY_URL, TERMS_URL } from './legal';
@@ -106,7 +106,7 @@ export default function Paywall({ onClose, onUnlocked, variant = 'main' }: { onC
           );
         })}
         <Text style={s.legal}>{selected.detail}</Text>
-        <Text style={s.legal}>{variant === 'lifetime' ? 'Lifetime is a one-time purchase charged to your Apple ID. It does not renew.' : renewalDisclosure(offers)}</Text>
+        <Text style={s.legal}>{variant === 'lifetime' ? 'Lifetime is a one-time purchase charged to your Apple ID. It does not renew.' : renewalDisclosure(offers, Platform.OS === 'android' ? 'android' : 'ios')}</Text>
         <Btn t={busy || loadingPrices ? 'Please wait…' : purchaseCta(selected, selected.priceString, selected.trialDays)} onPress={() => { void buy(); }} style={{ marginTop: 16 }} />
         <Btn t="Restore Purchases" kind="ghost" onPress={() => { void onRestore(); }} style={{ marginTop: 10 }} />
         <View style={s.links}>

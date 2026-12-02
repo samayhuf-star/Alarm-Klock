@@ -175,7 +175,7 @@ function joinAnd(items: string[]): string {
   return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
 }
 
-export function renewalDisclosure(offers: Pick<PlanOffer, 'title' | 'recurring' | 'trialDays'>[]): string {
+export function renewalDisclosure(offers: Pick<PlanOffer, 'title' | 'recurring' | 'trialDays'>[], store: 'ios' | 'android' = 'ios'): string {
   const subs = offers.filter((o) => o.recurring);
   const withTrial = subs.filter((o) => o.trialDays != null && o.trialDays > 0);
   let trialSentence: string;
@@ -186,7 +186,7 @@ export function renewalDisclosure(offers: Pick<PlanOffer, 'title' | 'recurring' 
   } else {
     trialSentence = `${joinAnd(withTrial.map((o) => o.title))} include the free trial shown on the plan. You are not charged during that trial.`;
   }
-  return `${trialSentence} Payment is charged to your Apple ID or Google Play account when you confirm a purchase. A subscription renews automatically at the price and period shown unless you cancel at least 24 hours before the trial or the current period ends. You can manage or cancel in your store account settings.${offers.some((o) => !o.recurring) ? ' Lifetime is a one-time purchase and does not renew.' : ''}`;
+  return `${trialSentence} Payment is charged to your ${store === 'android' ? 'Google Play' : 'Apple ID'} account when you confirm a purchase. A subscription renews automatically at the price and period shown unless you cancel at least 24 hours before the trial or the current period ends. You can manage or cancel in your store account settings.${offers.some((o) => !o.recurring) ? ' Lifetime is a one-time purchase and does not renew.' : ''}`;
 }
 
 export function isPurchaseCancelled(error: unknown): boolean {

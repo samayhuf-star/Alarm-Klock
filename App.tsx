@@ -124,8 +124,7 @@ export default function App() {
           <Pressable onPress={() => startSleep(p)} style={s.chip}><Text style={{ fontSize: 22 }}>{p.emoji}</Text><Text style={{ color: C.text, fontWeight: '800' }}>{p.minutes < 60 ? `${p.minutes}m` : `${p.minutes / 60}h`}</Text><Text style={{ color: C.dim, fontSize: 11 }}>{p.label}</Text></Pressable>)} /></View>} keyExtractor={(a) => a.id} contentContainerStyle={{ paddingBottom: 120 }}
       ListEmptyComponent={<Text style={{ color: C.dim, textAlign: 'center', marginTop: 60 }}>No alarms yet. Tap + to add one.</Text>}
       ListFooterComponent={<View style={{ marginTop: 16, paddingHorizontal: 8 }}>
-        <Text style={{ color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17 }}>Weekly, Monthly, and Yearly Pro include a 7-day free trial, then renew automatically at the price shown on the Pro screen until you cancel. Cancel any time in your Apple ID or Google Play subscription settings, at least 24 hours before the period ends.</Text>
-        <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 8 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'center' }}>
           <Pressable onPress={() => Linking.openURL(TERMS_URL)} hitSlop={8}><Text style={{ color: C.accent, fontSize: 12, fontWeight: '700' }}>Terms of Use</Text></Pressable>
           <Text style={{ color: C.dim, fontSize: 12 }}>  ·  </Text>
           <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} hitSlop={8}><Text style={{ color: C.accent, fontSize: 12, fontWeight: '700' }}>Privacy Policy</Text></Pressable></View></View>}
