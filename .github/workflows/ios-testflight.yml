@@ -12,6 +12,10 @@ on:
       build_number:
         description: "CFBundleVersion (must be higher than the highest build in App Store Connect)"
         required: true
+      marketing_version:
+        description: "Optional CFBundleShortVersionString override (must be above the live version)"
+        required: false
+        default: ""
       app_dir:
         description: "Folder with app.json"
         required: false
@@ -34,6 +38,7 @@ jobs:
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       BUILD_NUMBER: ${{ inputs.build_number }}
+      MARKETING_VERSION_OVERRIDE: ${{ inputs.marketing_version }}
       EXPO_NO_TELEMETRY: "1"
       EAS_BUILD_PROFILE: production
       CI: "1"
@@ -85,7 +90,12 @@ jobs:
           WS=$(ls -d ios/*.xcworkspace | head -1); NAME=$(basename "$WS" .xcworkspace)
           echo "WORKSPACE=$WS" >> "$GITHUB_ENV"; echo "SCHEME=$NAME" >> "$GITHUB_ENV"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "ios/$NAME/Info.plist"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "ios/$NAME/Info.plist"
+          if [ -n "$MARKETING_VERSION_OVERRIDE" ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VERSION_OVERRIDE" "ios/$NAME/Info.plist"
+            EXTRA_SETTINGS="MARKETING_VERSION=$MARKETING_VERSION_OVERRIDE"
+          fi
+          echo "EXTRA_SETTINGS=${EXTRA_SETTINGS:-}" >> "$GITHUB_ENV"
+          echo "Version: $(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "ios/$NAME/Info.plist")"
           echo "Build number: $BUILD_NUMBER"
       - name: Write App Store Connect key
         run: |
@@ -99,7 +109,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/app.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" \
-            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" $EXTRA_SETTINGS \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
