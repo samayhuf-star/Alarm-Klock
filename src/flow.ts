@@ -30,5 +30,7 @@ export const ONBOARDING_STEPS = [
 export const PRO_POINTS = [
   'Unlimited alarms. The free plan includes 2.',
   'Every wake-up mission, including the ones marked Pro.',
-  'You can close this screen and keep the free plan.',
 ] as const;
+
+/** The paywall close button appears after this delay. */
+export const PAYWALL_CLOSE_DELAY_MS = 3000;

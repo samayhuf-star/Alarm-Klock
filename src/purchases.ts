@@ -1,22 +1,22 @@
 import Purchases, { CustomerInfo, INTRO_ELIGIBILITY_STATUS, LOG_LEVEL, PurchasesPackage } from 'react-native-purchases';
 import RevenueCatUI from 'react-native-purchases-ui';
 import { Platform } from 'react-native';
-import { OfferingPackage, PlanId, PlanOffer, buildPlanOffers, isPurchaseCancelled, PLANS, matchPackage } from './pricing';
+import { OfferingPackage, PlanId, PlanOffer, buildPlanOffers, isLifetimeEntitlement, isPurchaseCancelled, PLANS, matchPackage } from './pricing';
 
 export const ENTITLEMENT = 'premium';
 let ready = false;
 
 export function purchasesReady() { return ready; }
 
-export function initPurchases(onChange: (pro: boolean) => void) {
+export function initPurchases(onChange: (pro: boolean, lifetime: boolean) => void) {
   const key = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
-  if (!key) { onChange(false); return; }
+  if (!key) { onChange(false, false); return; }
   if (__DEV__) Purchases.setLogLevel(LOG_LEVEL.DEBUG);
   Purchases.configure({ apiKey: key });
   ready = true;
-  const apply = (i: CustomerInfo) => onChange(!!i.entitlements.active[ENTITLEMENT]);
+  const apply = (i: CustomerInfo) => { const e = i.entitlements.active[ENTITLEMENT]; onChange(!!e, isLifetimeEntitlement(e)); };
   Purchases.addCustomerInfoUpdateListener(apply);
-  Purchases.getCustomerInfo().then(apply).catch(() => onChange(false));
+  Purchases.getCustomerInfo().then(apply).catch(() => onChange(false, false));
   Purchases.setAttributes({ app: 'alarm-klock' });
 }
 

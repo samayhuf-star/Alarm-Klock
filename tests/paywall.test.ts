@@ -109,3 +109,16 @@ test('OneSignal App ID no-ops when missing or PENDING', () => {
   assert.equal(initOneSignal({ env: 'app-id', extra: 'PENDING', initialize: (id) => seen.push(id) }), true);
   assert.deepEqual(seen, ['app-id']);
 });
+
+test('main paywall sells subscriptions only; lifetime lives in Settings for subscribers', async () => {
+  const { offersForVariant, isLifetimeEntitlement, canOfferLifetimeUpgrade } = await import('../src/pricing');
+  const offers = buildPlanOffers([]);
+  assert.deepEqual(offersForVariant(offers, 'main').map((o) => o.id), ['weekly', 'monthly', 'yearly']);
+  assert.deepEqual(offersForVariant(offers, 'lifetime').map((o) => o.id), ['lifetime']);
+  assert.doesNotMatch(renewalDisclosure(offersForVariant(offers, 'main')), /Lifetime/);
+  assert.equal(isLifetimeEntitlement({ productIdentifier: 'com.samay.alarmklock.lifetime', expirationDate: null }), true);
+  assert.equal(isLifetimeEntitlement({ productIdentifier: 'com.samay.alarmklock.yearly', expirationDate: '2027-01-01' }), false);
+  assert.equal(canOfferLifetimeUpgrade(true, false), true);
+  assert.equal(canOfferLifetimeUpgrade(false, false), false);
+  assert.equal(canOfferLifetimeUpgrade(true, true), false);
+});
