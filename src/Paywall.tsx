@@ -1,28 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { PurchasesPackage } from 'react-native-purchases';
 import { PRIVACY_URL, TERMS_URL } from './legal';
 import { Btn } from './missions/ui';
-import { PRO_POINTS } from './flow';
-import { bestValuePlanId, buildPlanOffers, PlanId, PlanOffer, purchaseCta, renewalDisclosure } from './pricing';
+import { PAYWALL_CLOSE_DELAY_MS, PRO_POINTS } from './flow';
+import { bestValuePlanId, buildPlanOffers, offersForVariant, PaywallVariant, PlanId, PlanOffer, purchaseCta, renewalDisclosure } from './pricing';
 import { loadPlanOffers, purchasePackage, purchasesReady, restore } from './purchases';
 import { C } from './theme';
 
-export default function Paywall({ onClose, onUnlocked }: { onClose: () => void; onUnlocked: () => void }) {
-  const [offers, setOffers] = useState<PlanOffer[]>(() => buildPlanOffers([]));
-  const [selectedId, setSelectedId] = useState<PlanId>('yearly');
+export default function Paywall({ onClose, onUnlocked, variant = 'main' }: { onClose: () => void; onUnlocked: () => void; variant?: PaywallVariant }) {
+  const [allOffers, setOffers] = useState<PlanOffer[]>(() => buildPlanOffers([]));
+  const offers = offersForVariant(allOffers, variant);
+  const [selectedId, setSelectedId] = useState<PlanId>(variant === 'lifetime' ? 'lifetime' : 'yearly');
+  const [canClose, setCanClose] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setCanClose(true), PAYWALL_CLOSE_DELAY_MS); return () => clearTimeout(t); }, []);
   const [busy, setBusy] = useState(false);
   const [loadingPrices, setLoadingPrices] = useState(() => purchasesReady());
   const packages = useRef(new Map<PlanId, PurchasesPackage>());
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
+      if (canClose) onClose();
       return true;
     });
     return () => sub.remove();
-  }, [onClose]);
+  }, [onClose, canClose]);
 
   useEffect(() => {
     if (!purchasesReady()) return;
@@ -79,13 +82,15 @@ export default function Paywall({ onClose, onUnlocked }: { onClose: () => void; 
   return (
     <View style={s.c}>
       <StatusBar style="light" />
-      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={12} style={s.close}>
-        <Text style={s.closeText}>Close</Text>
-      </Pressable>
+      {canClose ? (
+        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={14} style={s.close}>
+          <Text style={s.closeText}>✕</Text>
+        </Pressable>
+      ) : null}
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-        <Text style={s.kicker}>Alarm Klock Pro</Text>
-        <Text style={s.lead}>Unlimited alarms and every wake-up mission.</Text>
-        {PRO_POINTS.map((point) => <Text key={point} style={s.point}>• {point}</Text>)}
+        <Text style={s.kicker}>{variant === 'lifetime' ? 'Pro for life' : 'Alarm Klock Pro'}</Text>
+        <Text style={s.lead}>{variant === 'lifetime' ? 'Pay once and stop renewing. Cancel your current plan in your store settings after you upgrade.' : 'Unlimited alarms and every wake-up mission.'}</Text>
+        {variant === 'main' ? PRO_POINTS.map((point) => <Text key={point} style={s.point}>• {point}</Text>) : null}
         {offers.map((offer) => {
           const on = offer.id === selected.id;
           const price = offer.recurring ? `${offer.priceString}/${offer.cadence}` : offer.priceString;
@@ -101,12 +106,9 @@ export default function Paywall({ onClose, onUnlocked }: { onClose: () => void; 
           );
         })}
         <Text style={s.legal}>{selected.detail}</Text>
-        <Text style={s.legal}>{renewalDisclosure(offers)}</Text>
+        <Text style={s.legal}>{variant === 'lifetime' ? 'Lifetime is a one-time purchase charged to your Apple ID. It does not renew.' : renewalDisclosure(offers, Platform.OS === 'android' ? 'android' : 'ios')}</Text>
         <Btn t={busy || loadingPrices ? 'Please wait…' : purchaseCta(selected, selected.priceString, selected.trialDays)} onPress={() => { void buy(); }} style={{ marginTop: 16 }} />
         <Btn t="Restore Purchases" kind="ghost" onPress={() => { void onRestore(); }} style={{ marginTop: 10 }} />
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Not now" hitSlop={8} style={s.notNow}>
-          <Text style={s.notNowText}>Not now</Text>
-        </Pressable>
         <View style={s.links}>
           <Pressable onPress={() => open(TERMS_URL)} hitSlop={8} accessibilityRole="link"><Text style={s.link}>Terms of Use</Text></Pressable>
           <Text style={s.sep}>  ·  </Text>
@@ -120,7 +122,7 @@ export default function Paywall({ onClose, onUnlocked }: { onClose: () => void; 
 const s = StyleSheet.create({
   c: { flex: 1, backgroundColor: C.bg },
   close: { position: 'absolute', top: 54, right: 20, zIndex: 2, minHeight: 44, justifyContent: 'center' },
-  closeText: { color: C.text, fontWeight: '800', fontSize: 16 },
+  closeText: { color: C.dim, fontWeight: '700', fontSize: 18 },
   scroll: { paddingTop: 78, paddingHorizontal: 20, paddingBottom: 36 },
   kicker: { color: C.text, fontSize: 32, fontWeight: '900', paddingRight: 72 },
   lead: { color: C.dim, fontSize: 16, lineHeight: 22, marginTop: 6, marginBottom: 12 },
@@ -131,8 +133,6 @@ const s = StyleSheet.create({
   planMeta: { color: C.dim, marginTop: 4 },
   price: { color: C.accent, fontWeight: '800', fontSize: 16, marginLeft: 12 },
   legal: { color: C.dim, fontSize: 12, lineHeight: 18, marginTop: 14, textAlign: 'center' },
-  notNow: { alignItems: 'center', marginTop: 14, minHeight: 44, justifyContent: 'center' },
-  notNowText: { color: C.text, fontWeight: '800', fontSize: 16 },
   links: { flexDirection: 'row', justifyContent: 'center', marginTop: 8 },
   link: { color: C.accent, fontSize: 13, fontWeight: '700' },
   sep: { color: C.dim, fontSize: 13 },

@@ -175,7 +175,7 @@ function joinAnd(items: string[]): string {
   return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
 }
 
-export function renewalDisclosure(offers: Pick<PlanOffer, 'title' | 'recurring' | 'trialDays'>[]): string {
+export function renewalDisclosure(offers: Pick<PlanOffer, 'title' | 'recurring' | 'trialDays'>[], store: 'ios' | 'android' = 'ios'): string {
   const subs = offers.filter((o) => o.recurring);
   const withTrial = subs.filter((o) => o.trialDays != null && o.trialDays > 0);
   let trialSentence: string;
@@ -186,7 +186,7 @@ export function renewalDisclosure(offers: Pick<PlanOffer, 'title' | 'recurring' 
   } else {
     trialSentence = `${joinAnd(withTrial.map((o) => o.title))} include the free trial shown on the plan. You are not charged during that trial.`;
   }
-  return `${trialSentence} Payment is charged to your Apple ID or Google Play account when you confirm a purchase. A subscription renews automatically at the price and period shown unless you cancel at least 24 hours before the trial or the current period ends. You can manage or cancel in your store account settings. Lifetime is a one-time purchase and does not renew.`;
+  return `${trialSentence} Payment is charged to your ${store === 'android' ? 'Google Play' : 'Apple ID'} account when you confirm a purchase. A subscription renews automatically at the price and period shown unless you cancel at least 24 hours before the trial or the current period ends. You can manage or cancel in your store account settings.${offers.some((o) => !o.recurring) ? ' Lifetime is a one-time purchase and does not renew.' : ''}`;
 }
 
 export function isPurchaseCancelled(error: unknown): boolean {
@@ -196,3 +196,20 @@ export function isPurchaseCancelled(error: unknown): boolean {
   const code = String(e.code ?? '');
   return code === '1' || code === 'PURCHASE_CANCELLED_ERROR';
 }
+
+/** Which paywall is showing. `main` sells the three subscriptions; `lifetime` is the Settings upgrade for paying subscribers only. */
+export type PaywallVariant = 'main' | 'lifetime';
+
+export function offersForVariant(offers: PlanOffer[], variant: PaywallVariant): PlanOffer[] {
+  return variant === 'lifetime' ? offers.filter((o) => o.id === 'lifetime') : offers.filter((o) => o.recurring);
+}
+
+/** Lifetime owners have a non-expiring entitlement or a lifetime product id. */
+export function isLifetimeEntitlement(e: { productIdentifier?: string | null; expirationDate?: string | null } | null | undefined): boolean {
+  if (!e) return false;
+  if (e.expirationDate == null) return true;
+  return /life/i.test(e.productIdentifier ?? '');
+}
+
+/** Lifetime is offered only in Settings, and only to people who already pay for weekly, monthly or yearly. */
+export const canOfferLifetimeUpgrade = (pro: boolean, lifetime: boolean) => pro && !lifetime;
