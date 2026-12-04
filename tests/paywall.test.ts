@@ -122,3 +122,14 @@ test('main paywall sells subscriptions only; lifetime lives in Settings for subs
   assert.equal(canOfferLifetimeUpgrade(false, false), false);
   assert.equal(canOfferLifetimeUpgrade(true, true), false);
 });
+
+test('onboarding answers build the first alarm with a free mission', async () => {
+  const { alarmFromAnswers, MISSION_OPTIONS, STRUGGLE_OPTIONS } = await import('../src/flow');
+  const { canUseMission } = await import('../src/logic');
+  const a = alarmFromAnswers({ struggle: 'sleepThrough', hour: 6, minute: 30, days: 'weekends', mission: 'memory' }, 'x');
+  assert.deepEqual([a.hour, a.minute, a.days, a.missions, a.gentle, a.enabled], [6, 30, [1, 7], ['memory'], false, true]);
+  assert.equal(alarmFromAnswers({ struggle: 'snooze', hour: 7, minute: 0, days: 'weekdays', mission: 'math' }).gentle, true);
+  for (const m of MISSION_OPTIONS) assert.equal(canUseMission(m.id, false), true);
+  const banned = /\bAI\b|artificial intelligence|medical|diagnos|clinically|treatment|therapy/i;
+  assert.equal(banned.test(STRUGGLE_OPTIONS.map((o) => o.label + o.tip).join(' ')), false);
+});

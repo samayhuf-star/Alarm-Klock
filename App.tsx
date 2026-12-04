@@ -8,7 +8,7 @@ import { initPurchases, openCustomerCenter, purchasesReady, restore } from './sr
 import { initOneSignal } from './src/onesignal';
 import { canOfferLifetimeUpgrade, PaywallVariant } from './src/pricing';
 import { backupsPerAlarm, applyEdit, canAddAlarm, SLEEP_PRESETS, alarmFromDuration, isExpiredTemp, nextStreak, Streak } from './src/logic';
-import { FlowStage, visibleFlow } from './src/flow';
+import { alarmFromAnswers, FlowStage, OnboardingAnswers, visibleFlow } from './src/flow';
 import { PRIVACY_URL, TERMS_URL } from './src/legal';
 import Edit from './src/Edit'; import Ring from './src/Ring'; import Onboarding from './src/Onboarding'; import Paywall from './src/Paywall'; import { C } from './src/theme';
 
@@ -46,10 +46,15 @@ export default function App() {
       { text: 'Cancel', style: 'cancel' },
     ]);
   };
-  const finishOnboarding = useCallback(async () => {
+  const finishOnboarding = useCallback(async (answers: OnboardingAnswers | null) => {
+    if (answers) { // set up the first alarm from the onboarding answers
+      const first: Alarm = alarmFromAnswers(answers);
+      const ids = await scheduleAlarm(first, { backups: backupsPerAlarm([...alarms, first]) });
+      await persist([...alarms, { ...first, notifIds: ids }]);
+    }
     const next: FlowStage = pro ? 'app' : 'paywall';
     await saveFlowStage(next); setStage(next);
-  }, [pro]);
+  }, [pro, alarms, persist]);
   const enterApp = useCallback(async () => { await saveFlowStage('app'); setStage('app'); }, []);
   const unlockIntro = useCallback(async () => { setPro(true); await saveFlowStage('app'); setStage('app'); }, []);
 
