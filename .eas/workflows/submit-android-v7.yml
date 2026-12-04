@@ -1,0 +1,11 @@
+name: Submit Android v7 to closed testing
+
+jobs:
+  submit_android:
+    name: Submit build 7 to Google Play Alpha (draft)
+    type: submit
+    env:
+      EXPO_DEBUG: "1"
+    params:
+      build_id: 19038473-b39c-4874-b25e-803865b144ed
+      profile: production
