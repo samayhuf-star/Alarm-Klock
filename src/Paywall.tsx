@@ -4,32 +4,52 @@ import { StatusBar } from 'expo-status-bar';
 import { PRIVACY_URL, TERMS_URL } from './legal';
 import { Btn } from './missions/ui';
 import { PRO_POINTS } from './flow';
-import { bestValuePlanId, buildPlanOffers, PlanId, PlanOffer, PLANS, purchaseCta, renewalDisclosure } from './pricing';
+import {
+  applyLifetimeAppTrialOffer,
+  bestValuePlanId,
+  buildPlanOffers,
+  PlanId,
+  PlanOffer,
+  PLANS,
+  purchaseCta,
+  renewalDisclosure,
+} from './pricing';
 import { loadPlanOffers, purchaseProductId, purchasesReady, restore } from './purchases';
 import { PaywallPlacement, trackAnalytics } from './analytics';
+import { getLifetimeTrialState, startLifetimeAppTrial, LIFETIME_APP_TRIAL_DAYS } from './lifetime-trial';
 import { C } from './theme';
 
 export default function Paywall({
   placement,
+  initialPlanId,
   onClose,
   onUnlocked,
 }: {
   placement: PaywallPlacement;
+  initialPlanId?: PlanId;
   onClose: () => void;
   onUnlocked: () => void;
 }) {
   const [offers, setOffers] = useState<PlanOffer[]>(() => buildPlanOffers([]));
-  const [selectedId, setSelectedId] = useState<PlanId>('yearly');
+  const [selectedId, setSelectedId] = useState<PlanId>(initialPlanId ?? 'yearly');
   const [busy, setBusy] = useState(false);
   const storeConnected = purchasesReady();
   const [loadingPrices, setLoadingPrices] = useState(storeConnected);
   const [loadError, setLoadError] = useState<string | null>(storeConnected ? null : 'The in-app purchase store is not connected yet.');
   const [loadedSkus, setLoadedSkus] = useState<Record<PlanId, string | undefined>>({ weekly: undefined, monthly: undefined, yearly: undefined, lifetime: undefined });
+  const [lifetimeTrialEligible, setLifetimeTrialEligible] = useState(false);
+
+  const mergeLifetimeTrial = (base: PlanOffer[], eligible: boolean) =>
+    base.map((o) => applyLifetimeAppTrialOffer(o, eligible, LIFETIME_APP_TRIAL_DAYS));
 
   const refreshPrices = useCallback(async () => {
     setLoadingPrices(true);
+    const trialState = await getLifetimeTrialState();
+    const eligible = trialState === 'eligible';
+    setLifetimeTrialEligible(eligible);
     const loaded = await loadPlanOffers();
-    setOffers(loaded.offers.length ? loaded.offers : buildPlanOffers([]));
+    const merged = mergeLifetimeTrial(loaded.offers.length ? loaded.offers : buildPlanOffers([]), eligible);
+    setOffers(merged);
     setLoadedSkus({
       weekly: loaded.productIds.get('weekly'),
       monthly: loaded.productIds.get('monthly'),
@@ -37,7 +57,6 @@ export default function Paywall({
       lifetime: loaded.productIds.get('lifetime'),
     });
     setLoadError(loaded.loadError ?? (storeConnected ? null : 'The in-app purchase store is not connected yet.'));
-    setLoadingPrices(false);
   }, [storeConnected]);
 
   useEffect(() => {
@@ -53,31 +72,50 @@ export default function Paywall({
   }, [onClose]);
 
   useEffect(() => {
-    if (!storeConnected) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refreshPrices();
-  }, [refreshPrices, storeConnected]);
+    void (async () => {
+      await refreshPrices();
+      setLoadingPrices(false);
+    })();
+  }, [refreshPrices]);
 
-  const displayOffers = offers.length ? offers : buildPlanOffers([]);
+  const displayOffers = offers.length ? offers : mergeLifetimeTrial(buildPlanOffers([]), lifetimeTrialEligible);
   const selected = displayOffers.find((o) => o.id === selectedId) ?? displayOffers.find((o) => o.id === 'yearly') ?? displayOffers[0];
   const best = bestValuePlanId(displayOffers.filter((o) => o.live));
   const open = (url: string) => { Linking.openURL(url).catch(() => {}); };
 
   const storeSku = (planId: PlanId) => loadedSkus[planId] ?? PLANS.find((p) => p.id === planId)?.productIds[0];
-  const canPurchase = !!selected && purchasesReady() && !!storeSku(selected.id) && !!loadedSkus[selected.id];
+  const lifetimeAppTrialPurchase = selected?.id === 'lifetime' && (selected.trialDays ?? 0) > 0 && lifetimeTrialEligible;
+  const canPurchase =
+    lifetimeAppTrialPurchase || (!!selected && purchasesReady() && !!storeSku(selected.id) && !!loadedSkus[selected.id]);
 
   const buy = async () => {
-    if (busy || loadingPrices || !selected || !canPurchase) {
+    if (busy || loadingPrices || !selected) {
       if (!canPurchase && !loadingPrices) {
         Alert.alert('Purchases unavailable', loadError ?? 'The store is not ready yet. Tap Retry or close to continue.');
       }
+      return;
+    }
+    if (lifetimeAppTrialPurchase) {
+      setBusy(true);
+      try {
+        await startLifetimeAppTrial();
+        const productId = storeSku('lifetime') ?? PLANS.find((p) => p.id === 'lifetime')!.productIds[0];
+        void trackAnalytics({ name: 'trial_start', product_id: productId });
+        onUnlocked();
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (!canPurchase) {
+      Alert.alert('Purchases unavailable', loadError ?? 'The store is not ready yet. Tap Retry or close to continue.');
       return;
     }
     const productId = storeSku(selected.id);
     if (!productId) return;
     setBusy(true);
     try {
-      const ok = await purchaseProductId(productId, { trialEligible: (selected.trialDays ?? 0) > 0 });
+      const ok = await purchaseProductId(productId, { trialEligible: selected.recurring && (selected.trialDays ?? 0) > 0 });
       if (ok) onUnlocked();
     } catch (e) {
       Alert.alert('Purchase failed', e instanceof Error ? e.message : 'The purchase did not go through.');
@@ -119,13 +157,15 @@ export default function Paywall({
           <View style={s.errorBox}>
             <Text style={s.errorTitle}>Store prices unavailable</Text>
             <Text style={s.errorBody}>{loadError} Showing list prices below until the store connects.</Text>
-            <Btn t="Retry" onPress={() => { void refreshPrices(); }} style={{ marginTop: 12 }} />
+            <Btn t="Retry" onPress={() => { void refreshPrices().then(() => setLoadingPrices(false)); }} style={{ marginTop: 12 }} />
           </View>
         ) : null}
         {displayOffers.map((offer) => {
           const on = offer.id === selected?.id;
           const price = offer.recurring ? `${offer.priceString}/${offer.cadence}` : offer.priceString;
-          const trial = offer.recurring ? (offer.trialDays ? `${offer.trialDays}-day free trial` : 'No free trial') : 'One-time purchase';
+          const trial = offer.trialDays
+            ? (offer.id === 'lifetime' ? '7 days free, then one-time' : `${offer.trialDays}-day free trial`)
+            : (offer.recurring ? 'No free trial' : 'One-time purchase');
           return (
             <Pressable key={offer.id} onPress={() => setSelectedId(offer.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[s.plan, on && s.planOn]}>
               <View style={{ flex: 1 }}>
@@ -139,7 +179,10 @@ export default function Paywall({
         {selected ? (
           <>
             <Text style={s.legal}>{selected.detail}</Text>
-            <Text style={s.legal}>{renewalDisclosure(displayOffers)}</Text>
+            <Text style={s.legal}>{renewalDisclosure(displayOffers.filter((o) => o.recurring))}</Text>
+            {selected.id === 'lifetime' && lifetimeTrialEligible ? (
+              <Text style={s.legal}>Lifetime free access is managed in the app for 7 days (not a StoreKit introductory offer). After that, you pay {selected.priceString} once via the App Store.</Text>
+            ) : null}
             <Btn t={busy || loadingPrices ? 'Please wait…' : purchaseCta(selected, selected.priceString, selected.trialDays)} onPress={() => { void buy(); }} style={{ marginTop: 16 }} />
           </>
         ) : null}

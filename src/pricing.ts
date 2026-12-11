@@ -121,16 +121,34 @@ export function matchPackage(packages: OfferingPackage[], plan: Plan): OfferingP
 /** All App Store / Play product identifiers referenced by the paywall. */
 export const ALL_PRODUCT_IDS: string[] = PLANS.flatMap((plan) => [...plan.productIds]);
 
-export function planDetail(plan: Pick<Plan, 'recurring' | 'cadence'>, priceString: string, trialDays: number | null): string {
-  if (!plan.recurring) return `One-time purchase of ${priceString}. No subscription and no free trial.`;
+export function planDetail(
+  plan: Pick<Plan, 'recurring' | 'cadence'>,
+  priceString: string,
+  trialDays: number | null,
+  options?: { lifetimeAppTrial?: boolean },
+): string {
+  if (!plan.recurring) {
+    if (trialDays && options?.lifetimeAppTrial) return `${trialDays} days free, then ${priceString} one-time. No subscription.`;
+    if (trialDays) return `One-time purchase of ${priceString}.`;
+    return `One-time purchase of ${priceString}. No subscription and no free trial.`;
+  }
   if (trialDays) return `${trialDays}-day free trial for eligible new subscribers, then ${priceString}/${plan.cadence}. Renews automatically until you cancel.`;
   return `${priceString}/${plan.cadence}. Renews automatically until you cancel. No free trial on this plan.`;
 }
 
 export function purchaseCta(plan: { recurring: boolean; cadence: string; title: string }, priceString: string, trialDays: number | null): string {
-  if (plan.recurring && trialDays) return `Start ${trialDays}-day free trial`;
+  if (trialDays) return `Start ${trialDays}-day free trial`;
   if (!plan.recurring) return `Continue with ${plan.title} · ${priceString}`;
   return `Subscribe · ${priceString}/${plan.cadence}`;
+}
+
+export function applyLifetimeAppTrialOffer(offer: PlanOffer, eligible: boolean, trialDays = 7): PlanOffer {
+  if (offer.id !== 'lifetime' || !eligible) return offer;
+  return {
+    ...offer,
+    trialDays,
+    detail: planDetail({ recurring: false, cadence: 'once' }, offer.priceString, trialDays, { lifetimeAppTrial: true }),
+  };
 }
 
 export function buildPlanOffers(packages: OfferingPackage[]): PlanOffer[] {

@@ -53,7 +53,7 @@ function purchaseGrantsPremium(purchase: Purchase) {
   return ALL_PRODUCT_IDS.includes(purchase.productId);
 }
 
-async function refreshPremiumFromStore(): Promise<boolean> {
+export async function hasStorePremium(): Promise<boolean> {
   if (!ready) return false;
   try {
     const subIds = PLANS.filter((p) => p.recurring).flatMap((p) => p.productIds);
@@ -137,7 +137,7 @@ function attachListeners() {
       if (!purchaseGrantsPremium(purchase)) return;
       try {
         await finishTransaction({ purchase, isConsumable: false });
-        const active = await refreshPremiumFromStore();
+        const active = await hasStorePremium();
         onProChange?.(active);
         const waiter = pending;
         if (waiter && waiter.productId === purchase.productId) {
@@ -181,7 +181,7 @@ export async function initPurchases(onChange: (pro: boolean) => void) {
     const connected = await initConnection();
     ready = connected;
     attachListeners();
-    const pro = connected ? await refreshPremiumFromStore() : false;
+    const pro = connected ? await hasStorePremium() : false;
     onChange(pro);
   } catch {
     ready = false;
@@ -272,7 +272,7 @@ export async function restore(): Promise<boolean> {
       }
     }
   }
-  const active = await refreshPremiumFromStore();
+  const active = await hasStorePremium();
   onProChange?.(active);
   return active;
 }

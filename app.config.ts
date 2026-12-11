@@ -25,7 +25,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const existingModes = Array.isArray(infoPlist.UIBackgroundModes) ? infoPlist.UIBackgroundModes.map(String) : [];
   if (!existingModes.includes('remote-notification')) existingModes.push('remote-notification');
   const plugins = (config.plugins ?? []).filter((plugin) => pluginName(plugin) !== 'onesignal-expo-plugin');
-  plugins.push('expo-iap');
+  plugins.push('expo-iap', 'expo-secure-store');
   if (firebaseEnabled) {
     plugins.push('@react-native-firebase/app', '@react-native-firebase/analytics');
   }

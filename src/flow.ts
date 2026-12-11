@@ -1,10 +1,12 @@
-export type FlowStage = 'onboarding' | 'app';
+export type FlowStage = 'onboarding' | 'paywall' | 'app';
 
-/** Pro subscribers skip onboarding entirely. */
+/** Pro subscribers skip onboarding and the post-onboarding paywall. */
 export function visibleFlow(stage: FlowStage, pro: boolean): FlowStage {
-  if (stage === 'onboarding' && pro) return 'app';
+  if (pro && (stage === 'onboarding' || stage === 'paywall')) return 'app';
   return stage;
 }
+
+export { PAYWALL_KEY_ACTIONS_BEFORE_PROMPT } from './paywall-gate';
 
 export const ONBOARDING_STEPS = [
   {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLANS, bestValuePlanId, buildPlanOffers, isPurchaseCancelled, planDetail, purchaseCta, renewalDisclosure } from '../src/pricing';
-import { ONBOARDING_STEPS, PRO_POINTS, visibleFlow } from '../src/flow';
+import { PLANS, applyLifetimeAppTrialOffer, bestValuePlanId, buildPlanOffers, isPurchaseCancelled, planDetail, purchaseCta, renewalDisclosure } from '../src/pricing';
+import { ONBOARDING_STEPS, PAYWALL_KEY_ACTIONS_BEFORE_PROMPT, PRO_POINTS, visibleFlow } from '../src/flow';
 import { paywallPlacementParams } from '../src/paywall-analytics';
 import { oneSignalMode, resolveOneSignalAppId } from '../src/onesignalConfig';
 import { initOneSignal } from '../src/onesignal';
@@ -53,12 +53,23 @@ test('onboarding has 8–10 tailored screens', () => {
   assert.ok(ONBOARDING_STEPS.length <= 10);
 });
 
-test('paywall analytics placements include screen index', () => {
-  assert.deepEqual(paywallPlacementParams({ context: 'onboarding_after_screen', screen_index: 4 }), {
-    placement: 'onboarding_after_screen',
-    screen_index: 4,
-  });
-  assert.deepEqual(paywallPlacementParams({ context: 'onboarding_end' }), { placement: 'onboarding_end' });
+test('paywall analytics placements', () => {
+  assert.deepEqual(paywallPlacementParams({ context: 'post_onboarding' }), { placement: 'post_onboarding' });
+  assert.deepEqual(paywallPlacementParams({ context: 'daily' }), { placement: 'daily' });
+  assert.deepEqual(paywallPlacementParams({ context: 'usage' }), { placement: 'usage' });
+  assert.deepEqual(paywallPlacementParams({ context: 'settings' }), { placement: 'settings' });
+});
+
+test('lifetime app-side trial copy', () => {
+  const lifetime = buildPlanOffers([]).find((o) => o.id === 'lifetime')!;
+  const trial = applyLifetimeAppTrialOffer(lifetime, true, 7);
+  assert.equal(trial.trialDays, 7);
+  assert.match(trial.detail, /7 days free, then \$39\.99 one-time/);
+  assert.equal(purchaseCta({ recurring: false, cadence: 'once', title: 'Lifetime' }, '$39.99', 7), 'Start 7-day free trial');
+});
+
+test('automatic paywall usage threshold constant', () => {
+  assert.equal(PAYWALL_KEY_ACTIONS_BEFORE_PROMPT, 5);
 });
 
 test('cancelled purchases are not errors', () => {
@@ -69,9 +80,11 @@ test('cancelled purchases are not errors', () => {
   assert.equal(isPurchaseCancelled('nope'), false);
 });
 
-test('Pro users skip onboarding', () => {
+test('Pro users skip onboarding and post-onboarding paywall', () => {
   assert.equal(visibleFlow('onboarding', false), 'onboarding');
   assert.equal(visibleFlow('onboarding', true), 'app');
+  assert.equal(visibleFlow('paywall', false), 'paywall');
+  assert.equal(visibleFlow('paywall', true), 'app');
   assert.equal(visibleFlow('app', false), 'app');
 });
 
