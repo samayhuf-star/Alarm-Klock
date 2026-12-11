@@ -40,7 +40,7 @@
         ]
       },
       "icon": "./assets/icon.png",
-      "buildNumber": "1"
+      "buildNumber": "2"
     },
     "android": {
       "package": "com.samay.alarmklock",

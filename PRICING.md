@@ -1,16 +1,16 @@
 # Alarm Klock pricing
 
-RevenueCat entitlement: `premium` on every product. Offering: `default`.
+Premium is unlocked by any active StoreKit / Play Billing entitlement for one of the product IDs below.
 
-The paywall reads the current offering and matches packages by RevenueCat package type, then by package identifier. Display prices come from the store. Until an offering is available, the paywall shows the fallback prices below. Weekly, Monthly, and Yearly include a 7-day free trial. Lifetime is a one-time purchase with no trial.
+The paywall loads products by **App Store / Play product ID** and shows localized prices from the store. If products fail to load, the paywall shows an error state with Retry (no blank screen). Weekly, Monthly, and Yearly use the subscription’s introductory offer (7-day free trial in App Store Connect). Lifetime is a non-consumable one-time purchase with no trial.
 
-| Plan | Package type | Package identifiers | Suggested product id | Fallback price | Trial |
-|---|---|---|---|---|---|
-| Weekly | `WEEKLY` | `weekly`, `$rc_weekly` | `com.samay.alarmklock.weekly` | $2.99/week | 7-day free |
-| Monthly | `MONTHLY` | `monthly`, `$rc_monthly` | `com.samay.alarmklock.monthly` | $5.99/month | 7-day free |
-| Yearly | `ANNUAL` | `yearly`, `annual`, `$rc_annual` | `com.samay.alarmklock.yearly` | $29.99/year | 7-day free |
-| Lifetime | `LIFETIME` | `lifetime`, `$rc_lifetime` | `com.samay.alarmklock.lifetime` | $39.99 once | none |
+| Plan | App Store / Play product id | Samay target price | Trial |
+|---|---|---|---|
+| Weekly | `com.samay.alarmklock.weekly` | (see App Store Connect) | 7-day free |
+| Monthly | `com.samay.alarmklock.monthly` | $5.99/month | 7-day free |
+| Yearly | `com.samay.alarmklock.yearly` | $29.99/year | 7-day free |
+| Lifetime | `com.samay.alarmklock.lifetime` | $29.99 once | none |
 
-Free tier: 2 alarms and the free missions. Pro (any of the four plans): unlimited alarms and every mission.
+Free tier: 2 alarms and the free missions. Pro (any plan): unlimited alarms and every mission.
 
-Create the products in App Store Connect and Play Console, attach each one to entitlement `premium`, and put all four packages on the `default` offering. The in-app paywall is the purchase screen, so a RevenueCat hosted paywall is not required.
+Local StoreKit testing: use `storekit/AlarmKlock.storekit` in the Xcode scheme (StoreKit Configuration).

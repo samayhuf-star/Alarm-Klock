@@ -2,3 +2,5 @@ node_modules/
 dist/
 .expo/
 .env
+GoogleService-Info.plist
+google-services.json

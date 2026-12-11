@@ -1,7 +1,5 @@
-/** RevenueCat entitlement for every plan: `premium`.
- *  Packages are matched from the current offering by package type, then by identifier.
- *  Suggested store product ids are the App Store / Play products to attach to those packages.
- *  The client purchases the store package RevenueCat returns and does not filter on product id.
+/** Premium is granted when StoreKit / Play Billing shows an active entitlement for any plan product.
+ *  Plans are matched to store products by App Store / Play product id, then by legacy package identifiers.
  */
 export const PLANS = [
   {
@@ -111,11 +109,17 @@ export function resolveTrialDays(plan: Plan, product: StoreProductInfo | null, l
 }
 
 export function matchPackage(packages: OfferingPackage[], plan: Plan): OfferingPackage | null {
+  const productIds = new Set(plan.productIds.map((id) => id.toLowerCase()));
+  const bySku = packages.find((p) => productIds.has(p.identifier.toLowerCase()));
+  if (bySku) return bySku;
   const byType = packages.find((p) => p.packageType.toUpperCase() === plan.packageType);
   if (byType) return byType;
   const ids = new Set(plan.identifiers.map((id) => id.toLowerCase()));
   return packages.find((p) => ids.has(p.identifier.toLowerCase())) ?? null;
 }
+
+/** All App Store / Play product identifiers referenced by the paywall. */
+export const ALL_PRODUCT_IDS: string[] = PLANS.flatMap((plan) => [...plan.productIds]);
 
 export function planDetail(plan: Pick<Plan, 'recurring' | 'cadence'>, priceString: string, trialDays: number | null): string {
   if (!plan.recurring) return `One-time purchase of ${priceString}. No subscription and no free trial.`;

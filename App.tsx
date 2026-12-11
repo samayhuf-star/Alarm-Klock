@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, FlatList, Switch, Alert, StyleSheet, AppState, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar'; import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
 import { Alarm } from './src/types'; import { loadAlarms, saveAlarms, loadStreak, saveStreak, loadFlowStage, saveFlowStage } from './src/store';
 import { pendingNativeAlarmId } from './src/native';
 import { initNotifications, scheduleAlarm, cancelAlarm, silenceFollowUps, nextRing } from './src/scheduler';
-import { initPurchases, openCustomerCenter, purchasesReady, restore } from './src/purchases';
+import { initPurchases, openSubscriptionManagement, purchasesReady, restore } from './src/purchases';
+import { configureAnalyticsFromBuild, trackAnalytics } from './src/analytics';
 import { initOneSignal } from './src/onesignal';
 import { backupsPerAlarm, applyEdit, canAddAlarm, SLEEP_PRESETS, alarmFromDuration, isExpiredTemp, nextStreak, Streak } from './src/logic';
 import { FlowStage, visibleFlow } from './src/flow';
@@ -24,8 +26,8 @@ export default function App() {
   const solvedAt = React.useRef<Record<string, number>>({}); const ringingId = React.useRef<string | null>(null);
   const ring = useCallback((id?: string) => setAlarms((cur) => {
     const a = cur.find((x) => x.id === id); if (!a) return cur;
-    if (ringingId.current === a.id) return cur; // already ringing
-    if (Date.now() - (solvedAt.current[a.id] || 0) < 5 * 60000) return cur; // just solved: ignore leftover follow-ups
+    if (ringingId.current === a.id) return cur;
+    if (Date.now() - (solvedAt.current[a.id] || 0) < 5 * 60000) return cur;
     ringingId.current = a.id; setRinging(a); return cur;
   }), []);
 
@@ -37,7 +39,12 @@ export default function App() {
     if (pro) return Promise.resolve(true);
     return new Promise<boolean>((resolve) => { paywallWait.current = resolve; setManualPaywall(true); });
   };
+  const finishFirstPaywall = useCallback(async () => {
+    await saveFlowStage('onboarding');
+    setStage('onboarding');
+  }, []);
   const finishOnboarding = useCallback(async () => {
+    void trackAnalytics({ name: 'onboarding_complete' });
     const next: FlowStage = pro ? 'app' : 'paywall';
     await saveFlowStage(next); setStage(next);
   }, [pro]);
@@ -45,32 +52,34 @@ export default function App() {
   const unlockIntro = useCallback(async () => { setPro(true); await saveFlowStage('app'); setStage('app'); }, []);
 
   useEffect(() => {
+    configureAnalyticsFromBuild(!!Constants.expoConfig?.extra?.firebaseEnabled);
+    void trackAnalytics({ name: 'app_open' });
     initOneSignal();
     initPurchases((isPro) => { setPro(isPro); setProKnown(true); });
     loadFlowStage().then(setStage);
     initNotifications().then(setOk); loadStreak().then(setStreak);
     loadAlarms().then(async (list) => {
       const live = list.filter((x) => !isExpiredTemp(x)); const out: Alarm[] = [];
-      const backups = backupsPerAlarm(live); for (const x of live) out.push(x.enabled ? { ...x, notifIds: await scheduleAlarm(x, { backups }) } : x); // re-arm everything on launch
+      const backups = backupsPerAlarm(live); for (const x of live) out.push(x.enabled ? { ...x, notifIds: await scheduleAlarm(x, { backups }) } : x);
       for (const x of list.filter((y) => isExpiredTemp(y))) await cancelAlarm(x);
       setAlarms(out); saveAlarms(out);
     });
-    // A native (AlarmKit) ring opened the app: reconcile on launch and on every return to foreground.
     const syncNative = () => pendingNativeAlarmId().then((id) => id && setTimeout(() => ring(id), 400));
     syncNative(); const appSub = AppState.addEventListener('change', (st) => { if (st === 'active') syncNative(); });
     const r = Notifications.addNotificationResponseReceivedListener((x) => ring(x.notification.request.content.data?.alarmId as string));
     const f = Notifications.addNotificationReceivedListener((x) => ring(x.request.content.data?.alarmId as string));
     Notifications.getLastNotificationResponseAsync().then((x) => x && ring(x.notification.request.content.data?.alarmId as string));
     return () => { r.remove(); f.remove(); appSub.remove(); };
-  }, []);
+  }, [ring]);
 
   useEffect(() => {
-    if (stage === 'paywall' && pro) { saveFlowStage('app').then(() => setStage('app')); }
+    if (stage === 'paywall' && pro) saveFlowStage('app').then(() => setStage('app'));
+    if (stage === 'first_paywall' && pro) saveFlowStage('onboarding').then(() => setStage('onboarding'));
   }, [stage, pro]);
 
   const save = async (a: Alarm, isNew: boolean) => {
     if (isNew && !canAddAlarm(alarms.filter((x) => !x.temp).length, pro)) { if (!(await openPaywall())) return; }
-    const edited = applyEdit(a); // sleep timers: recompute the exact fire time from the edited hour:minute
+    const edited = applyEdit(a);
     const next = isNew ? [...alarms, edited] : alarms.map((x) => (x.id === a.id ? edited : x));
     const ids = await scheduleAlarm({ ...edited, notifIds: a.notifIds }, { backups: backupsPerAlarm(next) });
     const saved = { ...edited, notifIds: ids };
@@ -79,7 +88,7 @@ export default function App() {
   const toggle = async (a: Alarm, enabled: boolean) => { const n = { ...a, enabled }; n.notifIds = await scheduleAlarm(n, { backups: backupsPerAlarm(alarms.map((x) => (x.id === a.id ? n : x))) }); await persist(alarms.map((x) => (x.id === a.id ? n : x))); };
   const del = (a: Alarm) => Alert.alert('Delete alarm?', 'This cannot be undone.', [{ text: 'Keep', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { await cancelAlarm(a); await persist(alarms.filter((x) => x.id !== a.id)); setEditing(null); } }]);
   const solved = async () => {
-    if (!ringing) return; const r = ringing; solvedAt.current[r.id] = Date.now(); ringingId.current = null; setRinging(null); // stop at once, clean up after
+    if (!ringing) return; const r = ringing; solvedAt.current[r.id] = Date.now(); ringingId.current = null; setRinging(null);
     await silenceFollowUps(r);
     if (r.temp || r.days.length === 0) { const rest = alarms.filter((x) => x.id !== r.id || (!r.temp && r.days.length > 0)); await persist(r.temp ? rest : alarms.map((x) => (x.id === r.id ? { ...x, enabled: false, notifIds: [] } : x))); }
     else { const ids = await scheduleAlarm(r, { skipTodayFollowUps: true, backups: backupsPerAlarm(alarms) }); await persist(alarms.map((x) => (x.id === r.id ? { ...x, notifIds: ids } : x))); }
@@ -101,9 +110,10 @@ export default function App() {
   if (test) return <Ring alarm={test} preview onSolved={() => setTest(null)} />;
   if (ringing) return <Ring alarm={ringing} onSolved={solved} />;
   const flow = stage === 'loading' ? 'loading' : visibleFlow(stage, pro);
-  if (flow === 'loading' || (stage === 'paywall' && !proKnown)) return <View style={s.c}><StatusBar style="light" /><Text style={s.h}>Alarm Klock</Text></View>;
+  if (flow === 'loading' || ((stage === 'paywall' || stage === 'first_paywall') && !proKnown)) return <View style={s.c}><StatusBar style="light" /><Text style={s.h}>Alarm Klock</Text></View>;
+  if (flow === 'first_paywall') return <Paywall placement="first_launch" onClose={() => { void finishFirstPaywall(); }} onUnlocked={() => { void unlockIntro(); }} />;
   if (flow === 'onboarding') return <Onboarding onDone={finishOnboarding} />;
-  if (flow === 'paywall') return <Paywall onClose={enterApp} onUnlocked={unlockIntro} />;
+  if (flow === 'paywall') return <Paywall placement="post_onboarding" onClose={enterApp} onUnlocked={unlockIntro} />;
   const editor = editing ? <Edit initial={editing.a} pro={pro} onSave={(a) => save(a, editing.isNew)} onCancel={() => setEditing(null)} onDelete={editing.isNew ? undefined : () => del(editing.a)} onNeedPro={() => { void openPaywall(); }} onTest={setTest} /> : null;
 
   const home = (<View style={s.c}><StatusBar style="light" />
@@ -125,11 +135,11 @@ export default function App() {
           <Text style={s.lab}>{a.label || 'Alarm'} · {a.missions.length} mission{a.missions.length === 1 ? '' : 's'}{a.enabled ? ' · ' + nextRing(a) : ''}</Text></View>
         <Switch value={a.enabled} onValueChange={(v) => toggle(a, v)} trackColor={{ true: C.accent }} /></Pressable>)} />
     <View style={s.bar}>
-      <Pressable onPress={() => (pro ? openCustomerCenter() : void openPaywall())} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : 'Go Pro'}</Text></Pressable>
+      <Pressable onPress={() => (pro ? openSubscriptionManagement() : void openPaywall())} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : 'Go Pro'}</Text></Pressable>
       <Pressable onPress={() => setEditing({ a: blank(), isNew: true })} style={s.fab}><Text style={{ fontSize: 34, color: '#1a1200', fontWeight: '800' }}>+</Text></Pressable>
       <Pressable onPress={onRestore} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>Restore</Text></Pressable></View>
   </View>);
-  return <View style={{ flex: 1 }}>{editor ?? home}{manualPaywall ? <View style={StyleSheet.absoluteFill}><Paywall onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
+  return <View style={{ flex: 1 }}>{editor ?? home}{manualPaywall ? <View style={StyleSheet.absoluteFill}><Paywall placement="post_onboarding" onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
 }
 const s = StyleSheet.create({ c: { flex: 1, backgroundColor: C.bg, paddingTop: 70, paddingHorizontal: 20 }, h: { color: C.text, fontSize: 34, fontWeight: '900' }, sub: { color: C.accent, marginBottom: 16, fontWeight: '700' },
   warn: { color: C.accent2, marginBottom: 12 }, card: { backgroundColor: C.card, borderRadius: 20, padding: 18, marginBottom: 12, flexDirection: 'row', alignItems: 'center' },

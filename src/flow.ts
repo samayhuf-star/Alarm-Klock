@@ -1,7 +1,8 @@
-export type FlowStage = 'onboarding' | 'paywall' | 'app';
+export type FlowStage = 'first_paywall' | 'onboarding' | 'paywall' | 'app';
 
-/** What to show after storage and Pro status are known. Pro subscribers skip the intro paywall. */
-export function visibleFlow(stage: FlowStage, pro: boolean): FlowStage {
+/** What to show after storage and Pro status are known. Pro subscribers skip intro paywalls. */
+export function visibleFlow(stage: FlowStage, pro: boolean): FlowStage | 'loading' {
+  if (stage === 'first_paywall' && pro) return 'onboarding';
   if (stage === 'paywall' && pro) return 'app';
   return stage;
 }

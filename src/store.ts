@@ -15,8 +15,8 @@ export async function saveStreak(s: Streak) { await AsyncStorage.setItem('streak
 export async function loadFlowStage(): Promise<FlowStage> {
   try {
     const v = await AsyncStorage.getItem(FLOW);
-    if (v === 'paywall' || v === 'app') return v;
-    return 'onboarding';
-  } catch { return 'onboarding'; }
+    if (v === 'first_paywall' || v === 'onboarding' || v === 'paywall' || v === 'app') return v;
+    return 'first_paywall';
+  } catch { return 'first_paywall'; }
 }
-export async function saveFlowStage(stage: Exclude<FlowStage, 'onboarding'>) { await AsyncStorage.setItem(FLOW, stage); }
+export async function saveFlowStage(stage: FlowStage) { await AsyncStorage.setItem(FLOW, stage); }

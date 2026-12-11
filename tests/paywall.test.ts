@@ -73,7 +73,9 @@ test('cancelled purchases are not errors', () => {
   assert.equal(isPurchaseCancelled('nope'), false);
 });
 
-test('post-onboarding paywall is for non-Pro users only', () => {
+test('intro paywalls skip for Pro; new users start at first paywall', () => {
+  assert.equal(visibleFlow('first_paywall', false), 'first_paywall');
+  assert.equal(visibleFlow('first_paywall', true), 'onboarding');
   assert.equal(visibleFlow('onboarding', false), 'onboarding');
   assert.equal(visibleFlow('onboarding', true), 'onboarding');
   assert.equal(visibleFlow('paywall', false), 'paywall');
