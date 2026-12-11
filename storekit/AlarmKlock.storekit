@@ -5,7 +5,7 @@
   ],
   "products" : [
     {
-      "displayPrice" : "29.99",
+      "displayPrice" : "39.99",
       "familyShareable" : false,
       "internalID" : "LK_LIFETIME_TEST",
       "localizations" : [
@@ -89,12 +89,7 @@
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "WK_SUB_TEST",
-          "introductoryOffer" : {
-            "internalID" : "WK_TRIAL",
-            "numberOfPeriods" : 1,
-            "paymentMode" : "free",
-            "subscriptionPeriod" : "P1W"
-          },
+          "introductoryOffer" : null,
           "localizations" : [
             {
               "description" : "Weekly Pro subscription",
@@ -118,12 +113,7 @@
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "MO_SUB_TEST",
-          "introductoryOffer" : {
-            "internalID" : "MO_TRIAL",
-            "numberOfPeriods" : 1,
-            "paymentMode" : "free",
-            "subscriptionPeriod" : "P1W"
-          },
+          "introductoryOffer" : null,
           "localizations" : [
             {
               "description" : "Monthly Pro subscription",

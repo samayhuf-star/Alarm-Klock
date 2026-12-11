@@ -202,7 +202,9 @@ export async function loadPlanOffers(): Promise<LoadedPlans> {
       inAppSkus.length ? fetchProducts({ skus: inAppSkus, type: 'in-app' }) : Promise.resolve([] as Product[]),
     ]);
     const products = [...(subs ?? []), ...(inApp ?? [])].filter((p): p is Product | ProductSubscription => !!p?.id);
-    if (products.length === 0) return empty;
+    if (products.length === 0) {
+      return { ...empty, loadError: empty.loadError };
+    }
     const eligibility = await introEligibility(products);
     const adapted = products.map((product) => toOffering(product, eligibility[product.id] ?? null));
     const offers = buildPlanOffers(adapted);
@@ -211,9 +213,9 @@ export async function loadPlanOffers(): Promise<LoadedPlans> {
       const match = matchPackage(adapted, plan);
       if (match) productIds.set(plan.id, match.identifier);
     }
-  const liveCount = offers.filter((o) => o.live).length;
-    if (liveCount === 0) return { ...empty, loadError: 'No matching subscription products were found. Check App Store Connect product IDs.' };
-    return { offers, productIds, loadError: null };
+    const liveCount = offers.filter((o) => o.live).length;
+  const loadError = liveCount === 0 ? 'No matching subscription products were found. Check App Store Connect product IDs.' : null;
+    return { offers, productIds, loadError };
   } catch (e) {
     return { ...empty, loadError: e instanceof Error ? e.message : 'Could not load prices from the App Store.' };
   }

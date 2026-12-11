@@ -11,7 +11,7 @@ export const PLANS = [
     fallbackPrice: '$2.99',
     fallbackAmount: 2.99,
     cadence: 'week',
-    trialDays: 7,
+    trialDays: null,
     recurring: true,
   },
   {
@@ -23,7 +23,7 @@ export const PLANS = [
     fallbackPrice: '$5.99',
     fallbackAmount: 5.99,
     cadence: 'month',
-    trialDays: 7,
+    trialDays: null,
     recurring: true,
   },
   {
@@ -101,7 +101,7 @@ export function trialDaysFromIntro(intro: StoreIntro): number | null {
 }
 
 export function resolveTrialDays(plan: Plan, product: StoreProductInfo | null, live: boolean, introEligible: boolean | null | undefined): number | null {
-  if (!plan.recurring) return null;
+  if (!plan.recurring || plan.trialDays == null) return null;
   if (!live || !product) return plan.trialDays;
   const days = trialDaysFromIntro(product.introPrice ?? null);
   if (!days || introEligible === false) return null;

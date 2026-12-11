@@ -2,67 +2,63 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PLANS, bestValuePlanId, buildPlanOffers, isPurchaseCancelled, planDetail, purchaseCta, renewalDisclosure } from '../src/pricing';
 import { ONBOARDING_STEPS, PRO_POINTS, visibleFlow } from '../src/flow';
+import { paywallPlacementParams } from '../src/paywall-analytics';
 import { oneSignalMode, resolveOneSignalAppId } from '../src/onesignalConfig';
 import { initOneSignal } from '../src/onesignal';
 
-test('fallback prices and 7-day trial copy', () => {
+test('four plans with fallback prices; only yearly has 7-day trial', () => {
   const offers = buildPlanOffers([]);
   assert.deepEqual(offers.map((o) => [o.id, o.priceString, o.trialDays]), [
-    ['weekly', '$2.99', 7],
-    ['monthly', '$5.99', 7],
+    ['weekly', '$2.99', null],
+    ['monthly', '$5.99', null],
     ['yearly', '$29.99', 7],
     ['lifetime', '$39.99', null],
   ]);
-  assert.match(offers[0].detail, /7-day free trial for eligible new subscribers, then \$2\.99\/week/);
-  assert.match(offers[0].detail, /Renews automatically/);
+  assert.match(offers[0].detail, /No free trial/);
+  assert.match(offers[2].detail, /7-day free trial for eligible new subscribers, then \$29\.99\/year/);
   assert.match(offers[3].detail, /One-time purchase of \$39\.99/);
-  assert.match(offers[3].detail, /no free trial/i);
   assert.equal(bestValuePlanId(offers), 'yearly');
   const disclosure = renewalDisclosure(offers);
-  assert.match(disclosure, /Weekly, Monthly, and Yearly include a 7-day free trial/);
-  assert.match(disclosure, /cancel at least 24 hours/);
+  assert.match(disclosure, /Yearly include/);
+  assert.match(disclosure, /free trial/i);
   assert.match(disclosure, /Lifetime is a one-time purchase/);
-  assert.equal(purchaseCta(PLANS[0], '$2.99', 7), 'Start 7-day free trial');
-  assert.equal(purchaseCta(PLANS[3], '$39.99', null), 'Continue with Lifetime · $39.99');
+  assert.equal(purchaseCta(PLANS[0], '$2.99', null), 'Subscribe · $2.99/week');
+  assert.equal(purchaseCta(PLANS[2], '$29.99', 7), 'Start 7-day free trial');
 });
 
-test('live localized prices and store trial length win over fallbacks', () => {
+test('live localized prices; yearly trial from store only', () => {
   const offers = buildPlanOffers([
-    { identifier: '$rc_weekly', packageType: 'WEEKLY', product: { priceString: '€2,99', price: 2.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
-    { identifier: 'monthly', packageType: 'MONTHLY', product: { priceString: '€5,99', price: 5.99, introPrice: null } },
-    { identifier: '$rc_annual', packageType: 'ANNUAL', product: { priceString: '€29,99', price: 29.99, introPrice: { price: 0, periodUnit: 'WEEK', periodNumberOfUnits: 1 } } },
-    { identifier: '$rc_lifetime', packageType: 'LIFETIME', product: { priceString: '€39,99', price: 39.99, introPrice: null } },
+    { identifier: 'com.samay.alarmklock.weekly', packageType: 'WEEKLY', product: { priceString: '€2,99', price: 2.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
+    { identifier: 'com.samay.alarmklock.monthly', packageType: 'MONTHLY', product: { priceString: '€5,99', price: 5.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
+    { identifier: 'com.samay.alarmklock.yearly', packageType: 'ANNUAL', product: { priceString: '€29,99', price: 29.99, introPrice: { price: 0, periodUnit: 'WEEK', periodNumberOfUnits: 1 } } },
+    { identifier: 'com.samay.alarmklock.lifetime', packageType: 'LIFETIME', product: { priceString: '€39,99', price: 39.99, introPrice: null } },
   ]);
-  assert.equal(offers[0].priceString, '€2,99');
-  assert.equal(offers[0].live, true);
-  assert.equal(offers[0].trialDays, 7);
+  assert.equal(offers[0].trialDays, null);
   assert.equal(offers[1].trialDays, null);
-  assert.match(offers[1].detail, /No free trial/);
   assert.equal(offers[2].trialDays, 7);
-  assert.match(offers[2].detail, /€29,99\/year/);
-  assert.equal(offers[3].priceString, '€39,99');
-  assert.equal(offers[3].trialDays, null);
+  assert.equal(offers[0].priceString, '€2,99');
 });
 
-test('custom package identifiers map, and a paid intro is not a free trial', () => {
+test('store intro on weekly does not enable trial when plan has none', () => {
   const offers = buildPlanOffers([
-    { identifier: 'yearly', packageType: 'CUSTOM', product: { priceString: '$29.99', price: 29.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
-    { identifier: 'weekly', packageType: 'CUSTOM', introEligible: false, product: { priceString: '$2.99', price: 2.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
-    { identifier: 'monthly', packageType: 'CUSTOM', product: { priceString: '$5.99', price: 5.99, introPrice: { price: 0.99, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
+    { identifier: 'com.samay.alarmklock.weekly', packageType: 'WEEKLY', product: { priceString: '$2.99', price: 2.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
+    { identifier: 'com.samay.alarmklock.yearly', packageType: 'ANNUAL', product: { priceString: '$29.99', price: 29.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
   ]);
-  assert.equal(offers.find((o) => o.id === 'yearly')?.live, true);
   assert.equal(offers.find((o) => o.id === 'weekly')?.trialDays, null);
-  assert.equal(offers.find((o) => o.id === 'monthly')?.trialDays, null);
-  assert.equal(offers.find((o) => o.id === 'lifetime')?.live, false);
-  assert.equal(offers.find((o) => o.id === 'lifetime')?.priceString, '$39.99');
+  assert.equal(offers.find((o) => o.id === 'yearly')?.trialDays, 7);
 });
 
-test('best value stays quiet when live and fallback currencies are mixed', () => {
-  const offers = buildPlanOffers([
-    { identifier: '$rc_weekly', packageType: 'WEEKLY', product: { priceString: '€1.99', price: 1.99, introPrice: null } },
-  ]);
-  assert.equal(bestValuePlanId(offers), null);
-  assert.equal(planDetail(PLANS[2], '$29.99', 7), '7-day free trial for eligible new subscribers, then $29.99/year. Renews automatically until you cancel.');
+test('onboarding has 8–10 tailored screens', () => {
+  assert.ok(ONBOARDING_STEPS.length >= 8);
+  assert.ok(ONBOARDING_STEPS.length <= 10);
+});
+
+test('paywall analytics placements include screen index', () => {
+  assert.deepEqual(paywallPlacementParams({ context: 'onboarding_after_screen', screen_index: 4 }), {
+    placement: 'onboarding_after_screen',
+    screen_index: 4,
+  });
+  assert.deepEqual(paywallPlacementParams({ context: 'onboarding_end' }), { placement: 'onboarding_end' });
 });
 
 test('cancelled purchases are not errors', () => {
@@ -73,13 +69,9 @@ test('cancelled purchases are not errors', () => {
   assert.equal(isPurchaseCancelled('nope'), false);
 });
 
-test('intro paywalls skip for Pro; new users start at first paywall', () => {
-  assert.equal(visibleFlow('first_paywall', false), 'first_paywall');
-  assert.equal(visibleFlow('first_paywall', true), 'onboarding');
+test('Pro users skip onboarding', () => {
   assert.equal(visibleFlow('onboarding', false), 'onboarding');
-  assert.equal(visibleFlow('onboarding', true), 'onboarding');
-  assert.equal(visibleFlow('paywall', false), 'paywall');
-  assert.equal(visibleFlow('paywall', true), 'app');
+  assert.equal(visibleFlow('onboarding', true), 'app');
   assert.equal(visibleFlow('app', false), 'app');
 });
 

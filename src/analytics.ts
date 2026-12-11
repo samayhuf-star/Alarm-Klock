@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
+import { type PaywallPlacement, paywallPlacementParams } from './paywall-analytics';
 
-export type PaywallPlacement = 'first_launch' | 'post_onboarding';
+export type { PaywallPlacement } from './paywall-analytics';
 
 type AnalyticsEvent =
   | { name: 'app_open' }
@@ -44,7 +45,7 @@ export async function trackAnalytics(event: AnalyticsEvent) {
   try {
     if (event.name === 'app_open') await log('app_open');
     else if (event.name === 'onboarding_complete') await log('onboarding_complete');
-    else if (event.name === 'paywall_view') await log('paywall_view', { placement: event.placement });
+    else if (event.name === 'paywall_view') await log('paywall_view', paywallPlacementParams(event.placement));
     else if (event.name === 'trial_start') await log('trial_start', { product_id: event.product_id });
     else if (event.name === 'purchase_attempt') await log('purchase_attempt', { product_id: event.product_id });
     else if (event.name === 'purchase_success') await log('purchase_success', { product_id: event.product_id });

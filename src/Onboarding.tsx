@@ -3,11 +3,24 @@ import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { ONBOARDING_STEPS } from './flow';
 import { Btn } from './missions/ui';
+import Paywall from './Paywall';
+import { PaywallPlacement } from './analytics';
 import { C } from './theme';
 
-export default function Onboarding({ onDone }: { onDone: () => void }) {
+export default function Onboarding({
+  pro,
+  onComplete,
+  onUnlocked,
+}: {
+  pro: boolean;
+  onComplete: () => void;
+  onUnlocked: () => void;
+}) {
   const [index, setIndex] = useState(0);
+  const [paywall, setPaywall] = useState<PaywallPlacement | null>(null);
+  const [showEndPaywallNext, setShowEndPaywallNext] = useState(false);
   const indexRef = useRef(0);
+
   const step = ONBOARDING_STEPS[index];
   const last = index === ONBOARDING_STEPS.length - 1;
 
@@ -15,26 +28,65 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (paywall) return false;
       if (indexRef.current <= 0) return false;
       setIndex((i) => i - 1);
       return true;
     });
     return () => sub.remove();
-  }, []);
+  }, [paywall]);
+
+  const closePaywall = () => {
+    if (!paywall) return;
+    if (paywall.context === 'onboarding_after_screen') {
+      if (showEndPaywallNext) {
+        setShowEndPaywallNext(false);
+        setPaywall({ context: 'onboarding_end' });
+        return;
+      }
+      const screenIndex = paywall.screen_index;
+      setPaywall(null);
+      if (screenIndex < ONBOARDING_STEPS.length - 1) setIndex(screenIndex + 1);
+      return;
+    }
+    setPaywall(null);
+    onComplete();
+  };
+
+  const advance = () => {
+    if (pro) {
+      if (last) onComplete();
+      else setIndex((i) => i + 1);
+      return;
+    }
+    setPaywall({ context: 'onboarding_after_screen', screen_index: index });
+    if (last) setShowEndPaywallNext(true);
+  };
 
   return (
-    <View style={s.c}>
-      <StatusBar style="light" />
-      <Pressable onPress={onDone} accessibilityRole="button" accessibilityLabel="Skip" hitSlop={12} style={s.skip}>
-        <Text style={s.skipText}>Skip</Text>
-      </Pressable>
-      <Text style={s.emoji}>{step.emoji}</Text>
-      <Text style={s.title}>{step.title}</Text>
-      <Text style={s.body}>{step.body}</Text>
-      <View style={s.dots}>
-        {ONBOARDING_STEPS.map((item, i) => <View key={item.key} style={[s.dot, i === index && s.dotOn]} />)}
+    <View style={{ flex: 1 }}>
+      <View style={s.c}>
+        <StatusBar style="light" />
+        <Pressable onPress={onComplete} accessibilityRole="button" accessibilityLabel="Skip" hitSlop={12} style={s.skip}>
+          <Text style={s.skipText}>Skip</Text>
+        </Pressable>
+        <Text style={s.emoji}>{step.emoji}</Text>
+        <Text style={s.title}>{step.title}</Text>
+        <Text style={s.body}>{step.body}</Text>
+        <View style={s.dots}>
+          {ONBOARDING_STEPS.map((item, i) => <View key={item.key} style={[s.dot, i === index && s.dotOn]} />)}
+        </View>
+        <Btn t={last ? 'Continue' : 'Next'} onPress={advance} />
       </View>
-      <Btn t={last ? 'Continue' : 'Next'} onPress={() => (last ? onDone() : setIndex((i) => i + 1))} />
+      {paywall ? (
+        <View style={StyleSheet.absoluteFill}>
+          <Paywall
+            placement={paywall}
+            onClose={closePaywall}
+            onUnlocked={onUnlocked}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

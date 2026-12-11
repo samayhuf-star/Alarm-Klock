@@ -39,17 +39,16 @@ export default function App() {
     if (pro) return Promise.resolve(true);
     return new Promise<boolean>((resolve) => { paywallWait.current = resolve; setManualPaywall(true); });
   };
-  const finishFirstPaywall = useCallback(async () => {
-    await saveFlowStage('onboarding');
-    setStage('onboarding');
-  }, []);
   const finishOnboarding = useCallback(async () => {
     void trackAnalytics({ name: 'onboarding_complete' });
-    const next: FlowStage = pro ? 'app' : 'paywall';
-    await saveFlowStage(next); setStage(next);
-  }, [pro]);
-  const enterApp = useCallback(async () => { await saveFlowStage('app'); setStage('app'); }, []);
-  const unlockIntro = useCallback(async () => { setPro(true); await saveFlowStage('app'); setStage('app'); }, []);
+    await saveFlowStage('app');
+    setStage('app');
+  }, []);
+  const unlockPro = useCallback(async () => {
+    setPro(true);
+    await saveFlowStage('app');
+    setStage('app');
+  }, []);
 
   useEffect(() => {
     configureAnalyticsFromBuild(!!Constants.expoConfig?.extra?.firebaseEnabled);
@@ -73,8 +72,7 @@ export default function App() {
   }, [ring]);
 
   useEffect(() => {
-    if (stage === 'paywall' && pro) saveFlowStage('app').then(() => setStage('app'));
-    if (stage === 'first_paywall' && pro) saveFlowStage('onboarding').then(() => setStage('onboarding'));
+    if (stage === 'onboarding' && pro) saveFlowStage('app').then(() => setStage('app'));
   }, [stage, pro]);
 
   const save = async (a: Alarm, isNew: boolean) => {
@@ -110,14 +108,12 @@ export default function App() {
   if (test) return <Ring alarm={test} preview onSolved={() => setTest(null)} />;
   if (ringing) return <Ring alarm={ringing} onSolved={solved} />;
   const flow = stage === 'loading' ? 'loading' : visibleFlow(stage, pro);
-  if (flow === 'loading' || ((stage === 'paywall' || stage === 'first_paywall') && !proKnown)) return <View style={s.c}><StatusBar style="light" /><Text style={s.h}>Alarm Klock</Text></View>;
-  if (flow === 'first_paywall') return <Paywall placement="first_launch" onClose={() => { void finishFirstPaywall(); }} onUnlocked={() => { void unlockIntro(); }} />;
-  if (flow === 'onboarding') return <Onboarding onDone={finishOnboarding} />;
-  if (flow === 'paywall') return <Paywall placement="post_onboarding" onClose={enterApp} onUnlocked={unlockIntro} />;
+  if (flow === 'loading' || (stage === 'onboarding' && !proKnown)) return <View style={s.c}><StatusBar style="light" /><Text style={s.h}>Alarm Klock</Text></View>;
+  if (flow === 'onboarding') return <Onboarding pro={pro} onComplete={finishOnboarding} onUnlocked={unlockPro} />;
   const editor = editing ? <Edit initial={editing.a} pro={pro} onSave={(a) => save(a, editing.isNew)} onCancel={() => setEditing(null)} onDelete={editing.isNew ? undefined : () => del(editing.a)} onNeedPro={() => { void openPaywall(); }} onTest={setTest} /> : null;
 
   const home = (<View style={s.c}><StatusBar style="light" />
-    <Text style={s.h}>Alarm Klock</Text><Text style={s.sub}>{pro ? 'Pro unlocked' : 'Free plan · try Pro free for 7 days'}{streak.count > 0 ? `  ·  🔥 ${streak.count}-day streak` : ''}</Text>
+    <Text style={s.h}>Alarm Klock</Text><Text style={s.sub}>{pro ? 'Pro unlocked' : 'Free plan · Yearly Pro includes a 7-day free trial'}{streak.count > 0 ? `  ·  🔥 ${streak.count}-day streak` : ''}</Text>
     {!ok && <Text style={s.warn}>Notifications are off. Alarms cannot ring until you allow them in Settings.</Text>}
     <FlatList data={alarms}
       ListHeaderComponent={<View style={{ marginBottom: 14 }}><Text style={{ color: C.dim, fontWeight: '700', marginBottom: 8 }}>Sleep timer (tap to start)</Text>
@@ -125,7 +121,7 @@ export default function App() {
           <Pressable onPress={() => startSleep(p)} style={s.chip}><Text style={{ fontSize: 22 }}>{p.emoji}</Text><Text style={{ color: C.text, fontWeight: '800' }}>{p.minutes < 60 ? `${p.minutes}m` : `${p.minutes / 60}h`}</Text><Text style={{ color: C.dim, fontSize: 11 }}>{p.label}</Text></Pressable>)} /></View>} keyExtractor={(a) => a.id} contentContainerStyle={{ paddingBottom: 120 }}
       ListEmptyComponent={<Text style={{ color: C.dim, textAlign: 'center', marginTop: 60 }}>No alarms yet. Tap + to add one.</Text>}
       ListFooterComponent={<View style={{ marginTop: 16, paddingHorizontal: 8 }}>
-        <Text style={{ color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17 }}>Weekly, Monthly, and Yearly Pro include a 7-day free trial, then renew automatically at the price shown on the Pro screen until you cancel. Cancel any time in your Apple ID or Google Play subscription settings, at least 24 hours before the period ends. Lifetime is a one-time purchase and does not renew.</Text>
+        <Text style={{ color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17 }}>Weekly and Monthly renew at the price shown on the Pro screen. Yearly includes a 7-day free trial for eligible new subscribers, then renews automatically until you cancel. Cancel in your Apple ID settings at least 24 hours before a period ends. Lifetime is a one-time purchase.</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 8 }}>
           <Pressable onPress={() => Linking.openURL(TERMS_URL)} hitSlop={8}><Text style={{ color: C.accent, fontSize: 12, fontWeight: '700' }}>Terms of Use</Text></Pressable>
           <Text style={{ color: C.dim, fontSize: 12 }}>  ·  </Text>
@@ -139,7 +135,7 @@ export default function App() {
       <Pressable onPress={() => setEditing({ a: blank(), isNew: true })} style={s.fab}><Text style={{ fontSize: 34, color: '#1a1200', fontWeight: '800' }}>+</Text></Pressable>
       <Pressable onPress={onRestore} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>Restore</Text></Pressable></View>
   </View>);
-  return <View style={{ flex: 1 }}>{editor ?? home}{manualPaywall ? <View style={StyleSheet.absoluteFill}><Paywall placement="post_onboarding" onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
+  return <View style={{ flex: 1 }}>{editor ?? home}{manualPaywall ? <View style={StyleSheet.absoluteFill}><Paywall placement={{ context: 'manual' }} onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
 }
 const s = StyleSheet.create({ c: { flex: 1, backgroundColor: C.bg, paddingTop: 70, paddingHorizontal: 20 }, h: { color: C.text, fontSize: 34, fontWeight: '900' }, sub: { color: C.accent, marginBottom: 16, fontWeight: '700' },
   warn: { color: C.accent2, marginBottom: 12 }, card: { backgroundColor: C.card, borderRadius: 20, padding: 18, marginBottom: 12, flexDirection: 'row', alignItems: 'center' },
