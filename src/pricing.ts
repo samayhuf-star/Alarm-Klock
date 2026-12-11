@@ -1,7 +1,5 @@
-/** RevenueCat entitlement for every plan: `premium`.
- *  Packages are matched from the current offering by package type, then by identifier.
- *  Suggested store product ids are the App Store / Play products to attach to those packages.
- *  The client purchases the store package RevenueCat returns and does not filter on product id.
+/** Premium is granted when StoreKit / Play Billing shows an active entitlement for any plan product.
+ *  Plans are matched to store products by App Store / Play product id, then by legacy package identifiers.
  */
 export const PLANS = [
   {
@@ -13,7 +11,7 @@ export const PLANS = [
     fallbackPrice: '$2.99',
     fallbackAmount: 2.99,
     cadence: 'week',
-    trialDays: 7,
+    trialDays: null,
     recurring: true,
   },
   {
@@ -25,7 +23,7 @@ export const PLANS = [
     fallbackPrice: '$5.99',
     fallbackAmount: 5.99,
     cadence: 'month',
-    trialDays: 7,
+    trialDays: null,
     recurring: true,
   },
   {
@@ -103,7 +101,7 @@ export function trialDaysFromIntro(intro: StoreIntro): number | null {
 }
 
 export function resolveTrialDays(plan: Plan, product: StoreProductInfo | null, live: boolean, introEligible: boolean | null | undefined): number | null {
-  if (!plan.recurring) return null;
+  if (!plan.recurring || plan.trialDays == null) return null;
   if (!live || !product) return plan.trialDays;
   const days = trialDaysFromIntro(product.introPrice ?? null);
   if (!days || introEligible === false) return null;
@@ -111,22 +109,46 @@ export function resolveTrialDays(plan: Plan, product: StoreProductInfo | null, l
 }
 
 export function matchPackage(packages: OfferingPackage[], plan: Plan): OfferingPackage | null {
+  const productIds = new Set(plan.productIds.map((id) => id.toLowerCase()));
+  const bySku = packages.find((p) => productIds.has(p.identifier.toLowerCase()));
+  if (bySku) return bySku;
   const byType = packages.find((p) => p.packageType.toUpperCase() === plan.packageType);
   if (byType) return byType;
   const ids = new Set(plan.identifiers.map((id) => id.toLowerCase()));
   return packages.find((p) => ids.has(p.identifier.toLowerCase())) ?? null;
 }
 
-export function planDetail(plan: Pick<Plan, 'recurring' | 'cadence'>, priceString: string, trialDays: number | null): string {
-  if (!plan.recurring) return `One-time purchase of ${priceString}. No subscription and no free trial.`;
+/** All App Store / Play product identifiers referenced by the paywall. */
+export const ALL_PRODUCT_IDS: string[] = PLANS.flatMap((plan) => [...plan.productIds]);
+
+export function planDetail(
+  plan: Pick<Plan, 'recurring' | 'cadence'>,
+  priceString: string,
+  trialDays: number | null,
+  options?: { lifetimeAppTrial?: boolean },
+): string {
+  if (!plan.recurring) {
+    if (trialDays && options?.lifetimeAppTrial) return `${trialDays} days free, then ${priceString} one-time. No subscription.`;
+    if (trialDays) return `One-time purchase of ${priceString}.`;
+    return `One-time purchase of ${priceString}. No subscription and no free trial.`;
+  }
   if (trialDays) return `${trialDays}-day free trial for eligible new subscribers, then ${priceString}/${plan.cadence}. Renews automatically until you cancel.`;
   return `${priceString}/${plan.cadence}. Renews automatically until you cancel. No free trial on this plan.`;
 }
 
 export function purchaseCta(plan: { recurring: boolean; cadence: string; title: string }, priceString: string, trialDays: number | null): string {
-  if (plan.recurring && trialDays) return `Start ${trialDays}-day free trial`;
+  if (trialDays) return `Start ${trialDays}-day free trial`;
   if (!plan.recurring) return `Continue with ${plan.title} · ${priceString}`;
   return `Subscribe · ${priceString}/${plan.cadence}`;
+}
+
+export function applyLifetimeAppTrialOffer(offer: PlanOffer, eligible: boolean, trialDays = 7): PlanOffer {
+  if (offer.id !== 'lifetime' || !eligible) return offer;
+  return {
+    ...offer,
+    trialDays,
+    detail: planDetail({ recurring: false, cadence: 'once' }, offer.priceString, trialDays, { lifetimeAppTrial: true }),
+  };
 }
 
 export function buildPlanOffers(packages: OfferingPackage[]): PlanOffer[] {

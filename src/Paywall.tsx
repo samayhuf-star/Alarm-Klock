@@ -1,20 +1,67 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { PurchasesPackage } from 'react-native-purchases';
 import { PRIVACY_URL, TERMS_URL } from './legal';
 import { Btn } from './missions/ui';
 import { PRO_POINTS } from './flow';
-import { bestValuePlanId, buildPlanOffers, PlanId, PlanOffer, purchaseCta, renewalDisclosure } from './pricing';
-import { loadPlanOffers, purchasePackage, purchasesReady, restore } from './purchases';
+import {
+  applyLifetimeAppTrialOffer,
+  bestValuePlanId,
+  buildPlanOffers,
+  PlanId,
+  PlanOffer,
+  PLANS,
+  purchaseCta,
+  renewalDisclosure,
+} from './pricing';
+import { loadPlanOffers, purchaseProductId, purchasesReady, restore } from './purchases';
+import { PaywallPlacement, trackAnalytics } from './analytics';
+import { getLifetimeTrialState, startLifetimeAppTrial, LIFETIME_APP_TRIAL_DAYS } from './lifetime-trial';
 import { C } from './theme';
 
-export default function Paywall({ onClose, onUnlocked }: { onClose: () => void; onUnlocked: () => void }) {
+export default function Paywall({
+  placement,
+  initialPlanId,
+  onClose,
+  onUnlocked,
+}: {
+  placement: PaywallPlacement;
+  initialPlanId?: PlanId;
+  onClose: () => void;
+  onUnlocked: () => void;
+}) {
   const [offers, setOffers] = useState<PlanOffer[]>(() => buildPlanOffers([]));
-  const [selectedId, setSelectedId] = useState<PlanId>('yearly');
+  const [selectedId, setSelectedId] = useState<PlanId>(initialPlanId ?? 'yearly');
   const [busy, setBusy] = useState(false);
-  const [loadingPrices, setLoadingPrices] = useState(() => purchasesReady());
-  const packages = useRef(new Map<PlanId, PurchasesPackage>());
+  const storeConnected = purchasesReady();
+  const [loadingPrices, setLoadingPrices] = useState(storeConnected);
+  const [loadError, setLoadError] = useState<string | null>(storeConnected ? null : 'The in-app purchase store is not connected yet.');
+  const [loadedSkus, setLoadedSkus] = useState<Record<PlanId, string | undefined>>({ weekly: undefined, monthly: undefined, yearly: undefined, lifetime: undefined });
+  const [lifetimeTrialEligible, setLifetimeTrialEligible] = useState(false);
+
+  const mergeLifetimeTrial = (base: PlanOffer[], eligible: boolean) =>
+    base.map((o) => applyLifetimeAppTrialOffer(o, eligible, LIFETIME_APP_TRIAL_DAYS));
+
+  const refreshPrices = useCallback(async () => {
+    setLoadingPrices(true);
+    const trialState = await getLifetimeTrialState();
+    const eligible = trialState === 'eligible';
+    setLifetimeTrialEligible(eligible);
+    const loaded = await loadPlanOffers();
+    const merged = mergeLifetimeTrial(loaded.offers.length ? loaded.offers : buildPlanOffers([]), eligible);
+    setOffers(merged);
+    setLoadedSkus({
+      weekly: loaded.productIds.get('weekly'),
+      monthly: loaded.productIds.get('monthly'),
+      yearly: loaded.productIds.get('yearly'),
+      lifetime: loaded.productIds.get('lifetime'),
+    });
+    setLoadError(loaded.loadError ?? (storeConnected ? null : 'The in-app purchase store is not connected yet.'));
+  }, [storeConnected]);
+
+  useEffect(() => {
+    void trackAnalytics({ name: 'paywall_view', placement });
+  }, [placement]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -25,31 +72,50 @@ export default function Paywall({ onClose, onUnlocked }: { onClose: () => void; 
   }, [onClose]);
 
   useEffect(() => {
-    if (!purchasesReady()) return;
-    let live = true;
-    loadPlanOffers().then((loaded) => {
-      if (!live) return;
-      setOffers(loaded.offers);
-      packages.current = loaded.packages;
+    void (async () => {
+      await refreshPrices();
       setLoadingPrices(false);
-    }).catch(() => { if (live) setLoadingPrices(false); });
-    return () => { live = false; };
-  }, []);
+    })();
+  }, [refreshPrices]);
 
-  const selected = offers.find((o) => o.id === selectedId) ?? offers[0];
-  const best = bestValuePlanId(offers);
+  const displayOffers = offers.length ? offers : mergeLifetimeTrial(buildPlanOffers([]), lifetimeTrialEligible);
+  const selected = displayOffers.find((o) => o.id === selectedId) ?? displayOffers.find((o) => o.id === 'yearly') ?? displayOffers[0];
+  const best = bestValuePlanId(displayOffers.filter((o) => o.live));
   const open = (url: string) => { Linking.openURL(url).catch(() => {}); };
 
+  const storeSku = (planId: PlanId) => loadedSkus[planId] ?? PLANS.find((p) => p.id === planId)?.productIds[0];
+  const lifetimeAppTrialPurchase = selected?.id === 'lifetime' && (selected.trialDays ?? 0) > 0 && lifetimeTrialEligible;
+  const canPurchase =
+    lifetimeAppTrialPurchase || (!!selected && purchasesReady() && !!storeSku(selected.id) && !!loadedSkus[selected.id]);
+
   const buy = async () => {
-    if (busy || loadingPrices) return;
-    const pkg = packages.current.get(selected.id);
-    if (!pkg || !purchasesReady()) {
-      Alert.alert('Purchases unavailable', 'The store is not ready yet. You can close this screen and keep using the free plan.');
+    if (busy || loadingPrices || !selected) {
+      if (!canPurchase && !loadingPrices) {
+        Alert.alert('Purchases unavailable', loadError ?? 'The store is not ready yet. Tap Retry or close to continue.');
+      }
       return;
     }
+    if (lifetimeAppTrialPurchase) {
+      setBusy(true);
+      try {
+        await startLifetimeAppTrial();
+        const productId = storeSku('lifetime') ?? PLANS.find((p) => p.id === 'lifetime')!.productIds[0];
+        void trackAnalytics({ name: 'trial_start', product_id: productId });
+        onUnlocked();
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (!canPurchase) {
+      Alert.alert('Purchases unavailable', loadError ?? 'The store is not ready yet. Tap Retry or close to continue.');
+      return;
+    }
+    const productId = storeSku(selected.id);
+    if (!productId) return;
     setBusy(true);
     try {
-      const ok = await purchasePackage(pkg);
+      const ok = await purchaseProductId(productId, { trialEligible: selected.recurring && (selected.trialDays ?? 0) > 0 });
       if (ok) onUnlocked();
     } catch (e) {
       Alert.alert('Purchase failed', e instanceof Error ? e.message : 'The purchase did not go through.');
@@ -86,23 +152,40 @@ export default function Paywall({ onClose, onUnlocked }: { onClose: () => void; 
         <Text style={s.kicker}>Alarm Klock Pro</Text>
         <Text style={s.lead}>Unlimited alarms and every wake-up mission.</Text>
         {PRO_POINTS.map((point) => <Text key={point} style={s.point}>• {point}</Text>)}
-        {offers.map((offer) => {
-          const on = offer.id === selected.id;
+        {loadingPrices ? <Text style={s.status}>Loading prices from the App Store…</Text> : null}
+        {loadError ? (
+          <View style={s.errorBox}>
+            <Text style={s.errorTitle}>Store prices unavailable</Text>
+            <Text style={s.errorBody}>{loadError} Showing list prices below until the store connects.</Text>
+            <Btn t="Retry" onPress={() => { void refreshPrices().then(() => setLoadingPrices(false)); }} style={{ marginTop: 12 }} />
+          </View>
+        ) : null}
+        {displayOffers.map((offer) => {
+          const on = offer.id === selected?.id;
           const price = offer.recurring ? `${offer.priceString}/${offer.cadence}` : offer.priceString;
-          const trial = offer.recurring ? (offer.trialDays ? `${offer.trialDays}-day free trial` : 'No free trial') : 'One-time purchase';
+          const trial = offer.trialDays
+            ? (offer.id === 'lifetime' ? '7 days free, then one-time' : `${offer.trialDays}-day free trial`)
+            : (offer.recurring ? 'No free trial' : 'One-time purchase');
           return (
             <Pressable key={offer.id} onPress={() => setSelectedId(offer.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[s.plan, on && s.planOn]}>
               <View style={{ flex: 1 }}>
                 <Text style={s.planTitle}>{offer.title}{best === offer.id ? '  ·  Best value' : ''}</Text>
-                <Text style={s.planMeta}>{trial}</Text>
+                <Text style={s.planMeta}>{trial}{offer.live ? '' : '  ·  list price'}</Text>
               </View>
               <Text style={s.price}>{price}</Text>
             </Pressable>
           );
         })}
-        <Text style={s.legal}>{selected.detail}</Text>
-        <Text style={s.legal}>{renewalDisclosure(offers)}</Text>
-        <Btn t={busy || loadingPrices ? 'Please wait…' : purchaseCta(selected, selected.priceString, selected.trialDays)} onPress={() => { void buy(); }} style={{ marginTop: 16 }} />
+        {selected ? (
+          <>
+            <Text style={s.legal}>{selected.detail}</Text>
+            <Text style={s.legal}>{renewalDisclosure(displayOffers.filter((o) => o.recurring))}</Text>
+            {selected.id === 'lifetime' && lifetimeTrialEligible ? (
+              <Text style={s.legal}>Lifetime free access is managed in the app for 7 days (not a StoreKit introductory offer). After that, you pay {selected.priceString} once via the App Store.</Text>
+            ) : null}
+            <Btn t={busy || loadingPrices ? 'Please wait…' : purchaseCta(selected, selected.priceString, selected.trialDays)} onPress={() => { void buy(); }} style={{ marginTop: 16 }} />
+          </>
+        ) : null}
         <Btn t="Restore Purchases" kind="ghost" onPress={() => { void onRestore(); }} style={{ marginTop: 10 }} />
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Not now" hitSlop={8} style={s.notNow}>
           <Text style={s.notNowText}>Not now</Text>
@@ -125,6 +208,10 @@ const s = StyleSheet.create({
   kicker: { color: C.text, fontSize: 32, fontWeight: '900', paddingRight: 72 },
   lead: { color: C.dim, fontSize: 16, lineHeight: 22, marginTop: 6, marginBottom: 12 },
   point: { color: C.text, fontSize: 15, lineHeight: 22, marginBottom: 4 },
+  status: { color: C.dim, textAlign: 'center', marginTop: 16, marginBottom: 8 },
+  errorBox: { backgroundColor: C.card2, borderRadius: 16, padding: 16, marginTop: 12 },
+  errorTitle: { color: C.text, fontWeight: '800', fontSize: 17, textAlign: 'center' },
+  errorBody: { color: C.dim, fontSize: 14, lineHeight: 20, marginTop: 8, textAlign: 'center' },
   plan: { backgroundColor: C.card, borderRadius: 16, padding: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderColor: 'transparent' },
   planOn: { borderColor: C.accent },
   planTitle: { color: C.text, fontSize: 17, fontWeight: '800' },
