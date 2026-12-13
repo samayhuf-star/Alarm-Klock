@@ -61,12 +61,12 @@ export const ONBOARDING_STEPS = [
     key: 'pro',
     emoji: '✨',
     title: 'Go Pro when you are ready',
-    body: 'Free includes 2 alarms and core missions. Pro unlocks unlimited alarms and every mission. No ads in Alarm Klock.',
+    body: 'Free includes 2 alarms and core missions. Pro unlocks unlimited alarms and every mission. Pro also removes all ads.',
   },
 ] as const;
 
 export const PRO_POINTS = [
   'Unlimited alarms. The free plan includes 2.',
   'Every wake-up mission, including Pro-only challenges.',
-  'Close any paywall and keep using the free plan.',
+  'Close any paywall and keep using the free plan. Pro removes all ads.',
 ] as const;

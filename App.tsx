@@ -11,6 +11,17 @@ import { hasStorePremium, initPurchases, openSubscriptionManagement, purchasesRe
 import { computePremiumAccess } from './src/premium';
 import { configureAnalyticsFromBuild, trackAnalytics, type PaywallPlacement } from './src/analytics';
 import { initOneSignal } from './src/onesignal';
+import { initAds } from './src/ads/init';
+import { loadAdRemoteConfig } from './src/ads/remoteConfig';
+import { loadAdSessionState, markAdSessionCompleted } from './src/ads/session';
+import { setAdContext } from './src/ads/fullscreen';
+import { maybeShowInterstitial, preloadInterstitial } from './src/ads/interstitial';
+import { maybeShowAppOpen, preloadAppOpen } from './src/ads/appOpen';
+import { rewardedOfferAvailable, showRewardedAd } from './src/ads/rewarded';
+import { grantRewardUnlock, useRewardUnlock } from './src/ads/rewardUnlock';
+import { AdBanner } from './src/ads/AdBanner';
+import { NativeAdCard } from './src/ads/NativeAdCard';
+import { remindersEnabled, setRemindersEnabled, syncReminders } from './src/reminders';
 import { backupsPerAlarm, applyEdit, canAddAlarm, SLEEP_PRESETS, alarmFromDuration, isExpiredTemp, nextStreak, Streak } from './src/logic';
 import { FlowStage, visibleFlow } from './src/flow';
 import { PRIVACY_URL, TERMS_URL } from './src/legal';
@@ -48,6 +59,10 @@ export default function App() {
   const [streak, setStreak] = useState<Streak>({ count: 0, last: '' });
   const paywallWait = useRef<((ok: boolean) => void) | null>(null);
   const autoGateChecked = useRef(false);
+  const [reminders, setReminders] = useState(true);
+  const rewardUnlocked = useRewardUnlock('pro_missions');
+  const stageRef = useRef<FlowStage | 'loading'>('loading');
+  const proRef = useRef(false);
 
   const syncPremium = useCallback(async () => {
     const access = await computePremiumAccess();
@@ -114,6 +129,8 @@ export default function App() {
   }, [pro]);
 
   useEffect(() => {
+    loadAdRemoteConfig();
+    void loadAdSessionState();
     configureAnalyticsFromBuild(!!Constants.expoConfig?.extra?.firebaseEnabled);
     void trackAnalytics({ name: 'app_open' });
     initOneSignal();
@@ -123,7 +140,8 @@ export default function App() {
       setProKnown(true);
     });
     loadFlowStage().then(setStage);
-    initNotifications().then(setOk);
+    initNotifications().then((granted) => { setOk(granted); void syncReminders(); });
+    remindersEnabled().then(setReminders);
     loadStreak().then(setStreak);
     loadAlarms().then(async (list) => {
       const live = list.filter((x) => !isExpiredTemp(x));
@@ -136,12 +154,36 @@ export default function App() {
     });
     const syncNative = () => pendingNativeAlarmId().then((id) => id && setTimeout(() => ring(id), 400));
     syncNative();
-    const appSub = AppState.addEventListener('change', (st) => { if (st === 'active') syncNative(); });
+    const appSub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') {
+        syncNative();
+        if (stageRef.current === 'app' && !proRef.current) void maybeShowAppOpen();
+      } else if (st === 'background') void markAdSessionCompleted();
+    });
     const r = Notifications.addNotificationResponseReceivedListener((x) => ring(x.notification.request.content.data?.alarmId as string));
     const f = Notifications.addNotificationReceivedListener((x) => ring(x.request.content.data?.alarmId as string));
     Notifications.getLastNotificationResponseAsync().then((x) => x && ring(x.notification.request.content.data?.alarmId as string));
     return () => { r.remove(); f.remove(); appSub.remove(); };
   }, [ring]);
+
+  useEffect(() => {
+    stageRef.current = stage;
+    proRef.current = pro;
+    setAdContext({
+      entitled: pro,
+      onboarding: stage !== 'app',
+      paywallVisible: !!overlay || stage === 'paywall',
+      alarmActive: !!ringing || !!test,
+    });
+  }, [stage, pro, overlay, ringing, test]);
+
+  // Ads (ATT + UMP consent, then SDK init) only start once the user is in the app and not Pro.
+  useEffect(() => {
+    if (stage !== 'app' || !proKnown || pro) return;
+    initAds();
+    preloadInterstitial(false);
+    preloadAppOpen(false);
+  }, [stage, proKnown, pro]);
 
   useEffect(() => {
     if ((stage === 'onboarding' || stage === 'paywall') && pro) saveFlowStage('app').then(() => setStage('app'));
@@ -172,6 +214,7 @@ export default function App() {
     await persist(isNew ? [...alarms, saved] : alarms.map((x) => (x.id === a.id ? saved : x)));
     setEditing(null);
     void bumpKeyAction();
+    void maybeShowInterstitial(pro);
   };
 
   const toggle = async (a: Alarm, enabled: boolean) => {
@@ -201,6 +244,28 @@ export default function App() {
     setStreak(ns);
     await saveStreak(ns);
     void bumpKeyAction();
+  };
+
+  const onNeedProMission = async () => {
+    if (!rewardedOfferAvailable(pro)) { void openPaywall('usage'); return; }
+    Alert.alert('Pro mission', 'Watch a short ad to unlock all Pro missions for 24 hours, or go Pro to unlock them for good.', [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Go Pro', onPress: () => { void openPaywall('usage'); } },
+      {
+        text: 'Watch ad',
+        onPress: async () => {
+          const r = await showRewardedAd(pro);
+          if (r === 'earned') { await grantRewardUnlock('pro_missions'); Alert.alert('Unlocked', 'Pro missions are unlocked for 24 hours.'); }
+          else if (r === 'unavailable') Alert.alert('No ad available', 'Try again in a moment, or go Pro.');
+        },
+      },
+    ]);
+  };
+
+  const toggleReminders = async (on: boolean) => {
+    setReminders(on);
+    void trackAnalytics({ name: 'reminders_toggle', enabled: on });
+    await setRemindersEnabled(on);
   };
 
   const onRestore = async () => {
@@ -249,11 +314,11 @@ export default function App() {
   const editor = editing ? (
     <Edit
       initial={editing.a}
-      pro={pro}
+      pro={pro || rewardUnlocked}
       onSave={(a) => save(a, editing.isNew)}
       onCancel={() => setEditing(null)}
       onDelete={editing.isNew ? undefined : () => del(editing.a)}
-      onNeedPro={() => { void openPaywall('usage'); }}
+      onNeedPro={() => { void onNeedProMission(); }}
       onTest={setTest}
     />
   ) : null;
@@ -288,10 +353,18 @@ export default function App() {
           </View>
         }
         keyExtractor={(a) => a.id}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: pro ? 120 : 190 }}
         ListEmptyComponent={<Text style={{ color: C.dim, textAlign: 'center', marginTop: 60 }}>No alarms yet. Tap + to add one.</Text>}
         ListFooterComponent={
           <View style={{ marginTop: 16, paddingHorizontal: 8 }}>
+            {!pro ? <NativeAdCard entitled={pro} /> : null}
+            <View style={s.setting}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: C.text, fontWeight: '700' }}>Daily reminders</Text>
+                <Text style={{ color: C.dim, fontSize: 12 }}>Up to 3 helpful notifications a day. Alarms are not affected.</Text>
+              </View>
+              <Switch value={reminders} onValueChange={toggleReminders} trackColor={{ true: C.accent }} />
+            </View>
             <Text style={{ color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17 }}>
               Weekly and Monthly renew at the price shown on the Pro screen. Yearly includes a 7-day free trial for eligible new subscribers, then renews automatically until you cancel. Cancel in your Apple ID settings at least 24 hours before a period ends. Lifetime is a one-time purchase after an optional 7-day in-app trial.
             </Text>
@@ -312,6 +385,7 @@ export default function App() {
           </Pressable>
         )}
       />
+      {!pro ? <View style={s.banner} pointerEvents="box-none"><AdBanner entitled={pro} /></View> : null}
       <View style={s.bar}>
         <Pressable onPress={() => (pro ? openSubscriptionManagement() : void openPaywall('settings'))} style={s.ghost}>
           <Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : 'Go Pro'}</Text>
@@ -350,6 +424,8 @@ const s = StyleSheet.create({
   card: { backgroundColor: C.card, borderRadius: 20, padding: 18, marginBottom: 12, flexDirection: 'row', alignItems: 'center' },
   t: { color: C.text, fontSize: 40, fontWeight: '900' },
   lab: { color: C.dim, marginTop: 2 },
+  banner: { position: 'absolute', bottom: 108, left: 0, right: 0, alignItems: 'center' },
+  setting: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderRadius: 16, padding: 14, marginBottom: 14 },
   bar: { position: 'absolute', bottom: 34, left: 20, right: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   chip: { backgroundColor: C.card, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 14, marginRight: 10, alignItems: 'center', minWidth: 84 },
   fab: { width: 68, height: 68, borderRadius: 34, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },

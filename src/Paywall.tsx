@@ -146,7 +146,7 @@ export default function Paywall({
     <View style={s.c}>
       <StatusBar style="light" />
       <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={12} style={s.close}>
-        <Text style={s.closeText}>Close</Text>
+        <Text style={s.closeText}>✕</Text>
       </Pressable>
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         <Text style={s.kicker}>Alarm Klock Pro</Text>
@@ -203,7 +203,7 @@ export default function Paywall({
 const s = StyleSheet.create({
   c: { flex: 1, backgroundColor: C.bg },
   close: { position: 'absolute', top: 54, right: 20, zIndex: 2, minHeight: 44, justifyContent: 'center' },
-  closeText: { color: C.text, fontWeight: '800', fontSize: 16 },
+  closeText: { color: C.text, fontWeight: '800', fontSize: 24 },
   scroll: { paddingTop: 78, paddingHorizontal: 20, paddingBottom: 36 },
   kicker: { color: C.text, fontSize: 32, fontWeight: '900', paddingRight: 72 },
   lead: { color: C.dim, fontSize: 16, lineHeight: 22, marginTop: 6, marginBottom: 12 },
