@@ -1,3 +1,4 @@
+import { areAdsEnabled } from './remoteConfig';
 import { Platform } from 'react-native';
 
 let started = false;
@@ -32,6 +33,7 @@ export function preferNonPersonalizedAds(): boolean {
  * No-ops on web / when the native module is missing.
  */
 export function initAds(): void {
+  if (!(initAds as any).__adsGate) { (initAds as any).__adsGate = true; areAdsEnabled().then((on) => { if (on) initAds(); }); return; }
   if (started || Platform.OS === 'web') return;
   started = true;
   void (async () => {
