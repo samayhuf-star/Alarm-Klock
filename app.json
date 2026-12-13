@@ -17,7 +17,12 @@
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
           "remote-notification"
-        ]
+        ],
+        "NSLocationWhenInUseUsageDescription": "Alarm Klock does not track your location. Approximate location may be used by our ads and notification partners to show more relevant content.",
+        "NSPhotoLibraryUsageDescription": "Alarm Klock needs photo library access only when you choose to pick or save an image.",
+        "NSPhotoLibraryAddUsageDescription": "Alarm Klock needs permission to save images to your photo library when you choose to.",
+        "NSMicrophoneUsageDescription": "Alarm Klock uses the microphone only when you choose a feature that records audio.",
+        "NSUserTrackingUsageDescription": "Your data is used to show you more relevant ads and keep Alarm Klock free. You can change this any time in Settings."
       },
       "entitlements": {
         "aps-environment": "production"
@@ -36,11 +41,28 @@
               "C617.1",
               "0A2A.1"
             ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "E174.1"
+            ]
           }
+        ],
+        "NSPrivacyTracking": true,
+        "NSPrivacyTrackingDomains": [
+          "googleads.g.doubleclick.net",
+          "pagead2.googlesyndication.com"
         ]
       },
       "icon": "./assets/icon.png",
-      "buildNumber": "32"
+      "buildNumber": "33"
     },
     "android": {
       "package": "com.samay.alarmklock",
@@ -103,17 +125,32 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "e21bc4e3-e21d-4ca8-951e-66a795378119"
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "OneSignalNotificationServiceExtension",
+                  "bundleIdentifier": "com.samay.alarmklock.OneSignalNotificationServiceExtension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.samay.alarmklock.onesignal"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "b7d67e68-6221-4fdd-ac35-e90ba5e9f17d"
       },
       "privacyPolicyUrl": "https://machine.esamay.live/alarm-klock/privacy",
       "termsOfUseUrl": "https://machine.esamay.live/alarm-klock/terms",
       "supportUrl": "https://machine.esamay.live/alarm-klock/support",
-      "oneSignalAppId": "72df0342-eee9-4149-ae02-e9e1276d9b83"
+      "oneSignalAppId": "72df0342-eee9-4149-ae02-e9e1276d9b83",
+      "firebaseEnabled": true
     },
-    "owner": "krosz",
-    "updates": {
-      "url": "https://u.expo.dev/e21bc4e3-e21d-4ca8-951e-66a795378119"
-    },
+    "owner": "rizwiz-enterprices",
     "runtimeVersion": {
       "policy": "appVersion"
     }
