@@ -7,7 +7,7 @@ export const PLANS = [
     title: 'Weekly',
     packageType: 'WEEKLY',
     identifiers: ['weekly', '$rc_weekly', 'alarmklock_weekly'],
-    productIds: ['com.samay.alarmklock.weekly'],
+    productIds: ['com.samay.alarmklock.weekly2'],
     fallbackPrice: '$2.99',
     fallbackAmount: 2.99,
     cadence: 'week',

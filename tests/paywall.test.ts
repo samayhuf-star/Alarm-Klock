@@ -28,7 +28,7 @@ test('four plans with fallback prices; only yearly has 7-day trial', () => {
 
 test('live localized prices; yearly trial from store only', () => {
   const offers = buildPlanOffers([
-    { identifier: 'com.samay.alarmklock.weekly', packageType: 'WEEKLY', product: { priceString: '€2,99', price: 2.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
+    { identifier: 'com.samay.alarmklock.weekly2', packageType: 'WEEKLY', product: { priceString: '€2,99', price: 2.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
     { identifier: 'com.samay.alarmklock.monthly', packageType: 'MONTHLY', product: { priceString: '€5,99', price: 5.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
     { identifier: 'com.samay.alarmklock.yearly', packageType: 'ANNUAL', product: { priceString: '€29,99', price: 29.99, introPrice: { price: 0, periodUnit: 'WEEK', periodNumberOfUnits: 1 } } },
     { identifier: 'com.samay.alarmklock.lifetime', packageType: 'LIFETIME', product: { priceString: '€39,99', price: 39.99, introPrice: null } },
@@ -41,7 +41,7 @@ test('live localized prices; yearly trial from store only', () => {
 
 test('store intro on weekly does not enable trial when plan has none', () => {
   const offers = buildPlanOffers([
-    { identifier: 'com.samay.alarmklock.weekly', packageType: 'WEEKLY', product: { priceString: '$2.99', price: 2.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
+    { identifier: 'com.samay.alarmklock.weekly2', packageType: 'WEEKLY', product: { priceString: '$2.99', price: 2.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
     { identifier: 'com.samay.alarmklock.yearly', packageType: 'ANNUAL', product: { priceString: '$29.99', price: 29.99, introPrice: { price: 0, periodUnit: 'DAY', periodNumberOfUnits: 7 } } },
   ]);
   assert.equal(offers.find((o) => o.id === 'weekly')?.trialDays, null);
