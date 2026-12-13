@@ -62,7 +62,7 @@
         ]
       },
       "icon": "./assets/icon.png",
-      "buildNumber": "33"
+      "buildNumber": "34"
     },
     "android": {
       "package": "com.samay.alarmklock",
@@ -86,7 +86,7 @@
         "expo-audio",
         {
           "enableBackgroundPlayback": false,
-          "microphonePermission": false,
+          "microphonePermission": "Alarm Klock uses the microphone only when you choose a feature that records audio.",
           "recordAudioAndroid": false
         }
       ],
@@ -117,7 +117,7 @@
         "expo-camera",
         {
           "cameraPermission": "Alarm Klock uses the camera for photo and QR wake-up missions.",
-          "microphonePermission": false,
+          "microphonePermission": "Alarm Klock uses the microphone only when you choose a feature that records audio.",
           "recordAudioAndroid": false
         }
       ],
