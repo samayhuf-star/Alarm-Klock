@@ -1,7 +1,7 @@
 {
   "cli": {
     "version": ">= 16.0.0",
-    "appVersionSource": "remote"
+    "appVersionSource": "local"
   },
   "build": {
     "development": {
@@ -15,15 +15,22 @@
       "distribution": "internal"
     },
     "production": {
-      "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_RC_IOS_KEY": "appl_YybTkUcTFOQpNbefbAMYtbYaVRM",
-        "EXPO_PUBLIC_RC_ANDROID_KEY": "goog_vbWpLpxvfMMvCzDHhKQPDDtPNmA",
         "EXPO_PUBLIC_ONESIGNAL_APP_ID": "72df0342-eee9-4149-ae02-e9e1276d9b83"
+      },
+      "ios": {
+        "credentialsSource": "local"
       }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6835240404",
+        "ascApiKeyPath": "/home/box/secure/AuthKey_J3D4J5AY2Z.p8",
+        "ascApiKeyIssuerId": "c0c1fcaf-fffc-4623-ab2f-5e2c41779bf5",
+        "ascApiKeyId": "J3D4J5AY2Z"
+      }
+    }
   }
 }
