@@ -51,7 +51,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   // (plugin default "group.<bundleId>.onesignal"); EAS provisions it automatically on first build.
   plugins.push(['onesignal-expo-plugin', { mode }]);
   // RNFirebase on iOS requires static frameworks.
-  plugins.push(['expo-build-properties', { ios: { useFrameworks: 'static' } }]);
+  plugins.push(['expo-build-properties', { ios: { useFrameworks: 'dynamic' } }]);
   plugins.push(['expo-tracking-transparency', { userTrackingPermission: ATT_USAGE }]);
   plugins.push([
     'react-native-google-mobile-ads',
