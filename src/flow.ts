@@ -27,6 +27,13 @@ export const ONBOARDING_STEPS = [
   },
 ] as const;
 
+/** Android: every feature is free with ads; Pro only removes the ads. */
+export const PRO_POINTS_ANDROID = [
+  'No ads anywhere: banners, full-screen ads and app-open ads all stop.',
+  'Every feature stays unlocked either way.',
+  'You can close this screen and keep using the free app with ads.',
+] as const;
+
 export const PRO_POINTS = [
   'Unlimited alarms. The free plan includes 2.',
   'Every wake-up mission, including the ones marked Pro.',

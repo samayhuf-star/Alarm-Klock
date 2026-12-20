@@ -4,7 +4,8 @@ import { StatusBar } from 'expo-status-bar';
 import { PurchasesPackage } from 'react-native-purchases';
 import { PRIVACY_URL, TERMS_URL } from './legal';
 import { Btn } from './missions/ui';
-import { PRO_POINTS } from './flow';
+import { PRO_POINTS, PRO_POINTS_ANDROID } from './flow';
+import { ANDROID_FREE_WITH_ADS } from './ads';
 import { bestValuePlanId, buildPlanOffers, PlanId, PlanOffer, purchaseCta, renewalDisclosure } from './pricing';
 import { loadPlanOffers, purchasePackage, purchasesReady, restore } from './purchases';
 import { C } from './theme';
@@ -84,8 +85,8 @@ export default function Paywall({ onClose, onUnlocked }: { onClose: () => void; 
       </Pressable>
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         <Text style={s.kicker}>Alarm Klock Pro</Text>
-        <Text style={s.lead}>Unlimited alarms and every wake-up mission.</Text>
-        {PRO_POINTS.map((point) => <Text key={point} style={s.point}>• {point}</Text>)}
+        <Text style={s.lead}>{ANDROID_FREE_WITH_ADS ? 'Remove all ads, forever or for as long as you subscribe.' : 'Unlimited alarms and every wake-up mission.'}</Text>
+        {(ANDROID_FREE_WITH_ADS ? PRO_POINTS_ANDROID : PRO_POINTS).map((point) => <Text key={point} style={s.point}>• {point}</Text>)}
         {offers.map((offer) => {
           const on = offer.id === selected.id;
           const price = offer.recurring ? `${offer.priceString}/${offer.cadence}` : offer.priceString;

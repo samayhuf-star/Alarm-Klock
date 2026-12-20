@@ -6,6 +6,7 @@ import { pendingNativeAlarmId } from './src/native';
 import { initNotifications, scheduleAlarm, cancelAlarm, silenceFollowUps, nextRing } from './src/scheduler';
 import { initPurchases, openCustomerCenter, purchasesReady, restore } from './src/purchases';
 import { initOneSignal } from './src/onesignal';
+import { ANDROID_FREE_WITH_ADS, BannerSlot, hasAllFeatures, initAds, maybeShowInterstitial, setAdsHidden, shouldHideAds } from './src/ads';
 import { backupsPerAlarm, applyEdit, canAddAlarm, SLEEP_PRESETS, alarmFromDuration, isExpiredTemp, nextStreak, Streak } from './src/logic';
 import { FlowStage, visibleFlow } from './src/flow';
 import { PRIVACY_URL, TERMS_URL } from './src/legal';
@@ -47,6 +48,7 @@ export default function App() {
   useEffect(() => {
     initOneSignal();
     initPurchases((isPro) => { setPro(isPro); setProKnown(true); });
+    initAds(); // Android only (no-op on iOS): real AdMob ads until the user buys Pro
     loadFlowStage().then(setStage);
     initNotifications().then(setOk); loadStreak().then(setStreak);
     loadAlarms().then(async (list) => {
@@ -64,17 +66,19 @@ export default function App() {
     return () => { r.remove(); f.remove(); appSub.remove(); };
   }, []);
 
+  useEffect(() => { setAdsHidden(shouldHideAds(pro)); }, [pro]); // Pro stops every ad at once
+
   useEffect(() => {
     if (stage === 'paywall' && pro) { saveFlowStage('app').then(() => setStage('app')); }
   }, [stage, pro]);
 
   const save = async (a: Alarm, isNew: boolean) => {
-    if (isNew && !canAddAlarm(alarms.filter((x) => !x.temp).length, pro)) { if (!(await openPaywall())) return; }
+    if (isNew && !canAddAlarm(alarms.filter((x) => !x.temp).length, hasAllFeatures(pro))) { if (!(await openPaywall())) return; }
     const edited = applyEdit(a); // sleep timers: recompute the exact fire time from the edited hour:minute
     const next = isNew ? [...alarms, edited] : alarms.map((x) => (x.id === a.id ? edited : x));
     const ids = await scheduleAlarm({ ...edited, notifIds: a.notifIds }, { backups: backupsPerAlarm(next) });
     const saved = { ...edited, notifIds: ids };
-    await persist(isNew ? [...alarms, saved] : alarms.map((x) => (x.id === a.id ? saved : x))); setEditing(null);
+    await persist(isNew ? [...alarms, saved] : alarms.map((x) => (x.id === a.id ? saved : x))); setEditing(null); maybeShowInterstitial();
   };
   const toggle = async (a: Alarm, enabled: boolean) => { const n = { ...a, enabled }; n.notifIds = await scheduleAlarm(n, { backups: backupsPerAlarm(alarms.map((x) => (x.id === a.id ? n : x))) }); await persist(alarms.map((x) => (x.id === a.id ? n : x))); };
   const del = (a: Alarm) => Alert.alert('Delete alarm?', 'This cannot be undone.', [{ text: 'Keep', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { await cancelAlarm(a); await persist(alarms.filter((x) => x.id !== a.id)); setEditing(null); } }]);
@@ -104,10 +108,10 @@ export default function App() {
   if (flow === 'loading' || (stage === 'paywall' && !proKnown)) return <View style={s.c}><StatusBar style="light" /><Text style={s.h}>Alarm Klock</Text></View>;
   if (flow === 'onboarding') return <Onboarding onDone={finishOnboarding} />;
   if (flow === 'paywall') return <Paywall onClose={enterApp} onUnlocked={unlockIntro} />;
-  const editor = editing ? <Edit initial={editing.a} pro={pro} onSave={(a) => save(a, editing.isNew)} onCancel={() => setEditing(null)} onDelete={editing.isNew ? undefined : () => del(editing.a)} onNeedPro={() => { void openPaywall(); }} onTest={setTest} /> : null;
+  const editor = editing ? <Edit initial={editing.a} pro={hasAllFeatures(pro)} onSave={(a) => save(a, editing.isNew)} onCancel={() => setEditing(null)} onDelete={editing.isNew ? undefined : () => del(editing.a)} onNeedPro={() => { void openPaywall(); }} onTest={setTest} /> : null;
 
   const home = (<View style={s.c}><StatusBar style="light" />
-    <Text style={s.h}>Alarm Klock</Text><Text style={s.sub}>{pro ? 'Pro unlocked' : 'Free plan · try Pro free for 7 days'}{streak.count > 0 ? `  ·  🔥 ${streak.count}-day streak` : ''}</Text>
+    <Text style={s.h}>Alarm Klock</Text><Text style={s.sub}>{pro ? (ANDROID_FREE_WITH_ADS ? 'Pro unlocked · ad-free' : 'Pro unlocked') : ANDROID_FREE_WITH_ADS ? 'Free · supported by ads' : 'Free plan · try Pro free for 7 days'}{streak.count > 0 ? `  ·  🔥 ${streak.count}-day streak` : ''}</Text>
     {!ok && <Text style={s.warn}>Notifications are off. Alarms cannot ring until you allow them in Settings.</Text>}
     <FlatList data={alarms}
       ListHeaderComponent={<View style={{ marginBottom: 14 }}><Text style={{ color: C.dim, fontWeight: '700', marginBottom: 8 }}>Sleep timer (tap to start)</Text>
@@ -125,11 +129,11 @@ export default function App() {
           <Text style={s.lab}>{a.label || 'Alarm'} · {a.missions.length} mission{a.missions.length === 1 ? '' : 's'}{a.enabled ? ' · ' + nextRing(a) : ''}</Text></View>
         <Switch value={a.enabled} onValueChange={(v) => toggle(a, v)} trackColor={{ true: C.accent }} /></Pressable>)} />
     <View style={s.bar}>
-      <Pressable onPress={() => (pro ? openCustomerCenter() : void openPaywall())} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : 'Go Pro'}</Text></Pressable>
+      <Pressable onPress={() => (pro ? openCustomerCenter() : void openPaywall())} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : ANDROID_FREE_WITH_ADS ? 'Remove ads' : 'Go Pro'}</Text></Pressable>
       <Pressable onPress={() => setEditing({ a: blank(), isNew: true })} style={s.fab}><Text style={{ fontSize: 34, color: '#1a1200', fontWeight: '800' }}>+</Text></Pressable>
       <Pressable onPress={onRestore} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>Restore</Text></Pressable></View>
   </View>);
-  return <View style={{ flex: 1 }}>{editor ?? home}{manualPaywall ? <View style={StyleSheet.absoluteFill}><Paywall onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
+  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{editor ?? home}</View><BannerSlot />{manualPaywall ? <View style={StyleSheet.absoluteFill}><Paywall onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
 }
 const s = StyleSheet.create({ c: { flex: 1, backgroundColor: C.bg, paddingTop: 70, paddingHorizontal: 20 }, h: { color: C.text, fontSize: 34, fontWeight: '900' }, sub: { color: C.accent, marginBottom: 16, fontWeight: '700' },
   warn: { color: C.accent2, marginBottom: 12 }, card: { backgroundColor: C.card, borderRadius: 20, padding: 18, marginBottom: 12, flexDirection: 'row', alignItems: 'center' },
