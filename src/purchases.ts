@@ -8,11 +8,18 @@ let ready = false;
 
 export function purchasesReady() { return ready; }
 
+const RC_ANDROID_FALLBACK = 'goog_vbWpLpxvfMMvCzDHhKQPDDtPNmA';
+const RC_AMAZON_KEY = process.env.EXPO_PUBLIC_RC_AMAZON_KEY || 'amzn_nUyDjlJFIclIXMUtFcbCUxvQppq';
+
 export function initPurchases(onChange: (pro: boolean) => void) {
-  const key = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
+  const store = (process.env.EXPO_PUBLIC_STORE || '').trim().toLowerCase();
+  const useAmazon = Platform.OS === 'android' && (store === 'amazon' || process.env.EXPO_PUBLIC_USE_AMAZON === 'true');
+  if (Platform.OS === 'android' && (store === 'samsung' || store === 'huawei')) { onChange(false); return; }
+  const envKey = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
+  const key = Platform.OS === 'ios' ? envKey : (useAmazon ? RC_AMAZON_KEY : (envKey || RC_ANDROID_FALLBACK));
   if (!key) { onChange(false); return; }
   if (__DEV__) Purchases.setLogLevel(LOG_LEVEL.DEBUG);
-  Purchases.configure({ apiKey: key });
+  Purchases.configure(useAmazon ? { apiKey: key, useAmazon: true } : { apiKey: key });
   ready = true;
   const apply = (i: CustomerInfo) => onChange(!!i.entitlements.active[ENTITLEMENT]);
   Purchases.addCustomerInfoUpdateListener(apply);
