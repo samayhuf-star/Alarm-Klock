@@ -142,7 +142,7 @@
             }
           }
         },
-        "projectId": "b7d67e68-6221-4fdd-ac35-e90ba5e9f17d"
+        "projectId": "e21bc4e3-e21d-4ca8-951e-66a795378119"
       },
       "privacyPolicyUrl": "https://machine.esamay.live/alarm-klock/privacy",
       "termsOfUseUrl": "https://machine.esamay.live/alarm-klock/terms",
@@ -150,7 +150,7 @@
       "oneSignalAppId": "72df0342-eee9-4149-ae02-e9e1276d9b83",
       "firebaseEnabled": true
     },
-    "owner": "rizwiz-enterprices",
+    "owner": "krosz",
     "runtimeVersion": {
       "policy": "appVersion"
     }
