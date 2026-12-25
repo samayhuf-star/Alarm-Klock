@@ -15,12 +15,15 @@ test('Android AdMob IDs are real units under the Krosz publisher (no Google test
   assert.equal(cfg.includes('3940256099942544'), false);
 });
 
-test('Android is free with ads, Pro (RevenueCat) stays and stops all ads; iOS keeps its paywall', () => {
-  assert.ok(ads.includes('export const shouldHideAds = (isPro: boolean): boolean => isPro;'));
+test('Android is 100% free with ads: no paywall, Go Pro, Remove ads or Restore UI on Android; iOS keeps its paywall', () => {
   assert.ok(ads.includes('ANDROID_FREE_WITH_ADS || isPro'));
-  assert.ok(app.includes('setAdsHidden(shouldHideAds(pro))'));
-  assert.ok(app.includes('initPurchases('), 'purchases still initialised on Android');
-  assert.ok(purchases.includes("Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY"));
+  assert.ok(app.includes('if (ANDROID_FREE_WITH_ADS) setProKnown(true); else initPurchases('), 'purchases not initialised on Android');
+  assert.ok(app.includes("{!ANDROID_FREE_WITH_ADS && <Pressable onPress={() => (pro ? openCustomerCenter()"), 'Go Pro / Remove ads hidden on Android');
+  assert.ok(app.includes('{!ANDROID_FREE_WITH_ADS && <Pressable onPress={onRestore}'), 'Restore hidden on Android');
+  assert.ok(app.includes("if (flow === 'paywall' && !ANDROID_FREE_WITH_ADS)"));
+  assert.ok(app.includes('{manualPaywall && !ANDROID_FREE_WITH_ADS ?'));
+  assert.equal(app.includes("'Remove ads'"), false);
+  assert.ok(app.includes("<Paywall onClose={enterApp}"), 'iOS intro paywall kept');
 });
 
 test('AdMob plugin is skipped for iOS builds', () => {

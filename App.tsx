@@ -35,11 +35,12 @@ export default function App() {
     const resolve = paywallWait.current; paywallWait.current = null; resolve?.(unlocked);
   };
   const openPaywall = () => {
-    if (pro) return Promise.resolve(true);
+    if (pro || ANDROID_FREE_WITH_ADS) return Promise.resolve(true); // Android: everything unlocked, never show a paywall
     return new Promise<boolean>((resolve) => { paywallWait.current = resolve; setManualPaywall(true); });
   };
   const finishOnboarding = useCallback(async () => {
-    const next: FlowStage = pro ? 'app' : 'paywall';
+    // Android is 100% free with ads: no paywall after onboarding.
+    const next: FlowStage = pro || ANDROID_FREE_WITH_ADS ? 'app' : 'paywall';
     await saveFlowStage(next); setStage(next);
   }, [pro]);
   const enterApp = useCallback(async () => { await saveFlowStage('app'); setStage('app'); }, []);
@@ -47,7 +48,7 @@ export default function App() {
 
   useEffect(() => {
     initOneSignal();
-    initPurchases((isPro) => { setPro(isPro); setProKnown(true); });
+    if (ANDROID_FREE_WITH_ADS) setProKnown(true); else initPurchases((isPro) => { setPro(isPro); setProKnown(true); });
     initAds(); // Android only (no-op on iOS): real AdMob ads until the user buys Pro
     loadFlowStage().then(setStage);
     initNotifications().then(setOk); loadStreak().then(setStreak);
@@ -104,14 +105,14 @@ export default function App() {
   };
   if (test) return <Ring alarm={test} preview onSolved={() => setTest(null)} />;
   if (ringing) return <Ring alarm={ringing} onSolved={solved} />;
-  const flow = stage === 'loading' ? 'loading' : visibleFlow(stage, pro);
+  const flow = stage === 'loading' ? 'loading' : visibleFlow(stage, pro || ANDROID_FREE_WITH_ADS);
   if (flow === 'loading' || (stage === 'paywall' && !proKnown)) return <View style={s.c}><StatusBar style="light" /><Text style={s.h}>Alarm Klock</Text></View>;
   if (flow === 'onboarding') return <Onboarding onDone={finishOnboarding} />;
-  if (flow === 'paywall') return <Paywall onClose={enterApp} onUnlocked={unlockIntro} />;
+  if (flow === 'paywall' && !ANDROID_FREE_WITH_ADS) return <Paywall onClose={enterApp} onUnlocked={unlockIntro} />;
   const editor = editing ? <Edit initial={editing.a} pro={hasAllFeatures(pro)} onSave={(a) => save(a, editing.isNew)} onCancel={() => setEditing(null)} onDelete={editing.isNew ? undefined : () => del(editing.a)} onNeedPro={() => { void openPaywall(); }} onTest={setTest} /> : null;
 
   const home = (<View style={s.c}><StatusBar style="light" />
-    <Text style={s.h}>Alarm Klock</Text><Text style={s.sub}>{pro ? (ANDROID_FREE_WITH_ADS ? 'Pro unlocked · ad-free' : 'Pro unlocked') : ANDROID_FREE_WITH_ADS ? 'Free · supported by ads' : 'Free plan · try Pro free for 7 days'}{streak.count > 0 ? `  ·  🔥 ${streak.count}-day streak` : ''}</Text>
+    <Text style={s.h}>Alarm Klock</Text><Text style={s.sub}>{ANDROID_FREE_WITH_ADS ? 'Free · all features unlocked' : pro ? 'Pro unlocked' : 'Free plan · try Pro free for 7 days'}{streak.count > 0 ? `  ·  🔥 ${streak.count}-day streak` : ''}</Text>
     {!ok && <Text style={s.warn}>Notifications are off. Alarms cannot ring until you allow them in Settings.</Text>}
     <FlatList data={alarms}
       ListHeaderComponent={<View style={{ marginBottom: 14 }}><Text style={{ color: C.dim, fontWeight: '700', marginBottom: 8 }}>Sleep timer (tap to start)</Text>
@@ -119,7 +120,7 @@ export default function App() {
           <Pressable onPress={() => startSleep(p)} style={s.chip}><Text style={{ fontSize: 22 }}>{p.emoji}</Text><Text style={{ color: C.text, fontWeight: '800' }}>{p.minutes < 60 ? `${p.minutes}m` : `${p.minutes / 60}h`}</Text><Text style={{ color: C.dim, fontSize: 11 }}>{p.label}</Text></Pressable>)} /></View>} keyExtractor={(a) => a.id} contentContainerStyle={{ paddingBottom: 120 }}
       ListEmptyComponent={<Text style={{ color: C.dim, textAlign: 'center', marginTop: 60 }}>No alarms yet. Tap + to add one.</Text>}
       ListFooterComponent={<View style={{ marginTop: 16, paddingHorizontal: 8 }}>
-        <Text style={{ color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17 }}>Weekly, Monthly, and Yearly Pro include a 7-day free trial, then renew automatically at the price shown on the Pro screen until you cancel. Cancel any time in your Apple ID or Google Play subscription settings, at least 24 hours before the period ends. Lifetime is a one-time purchase and does not renew.</Text>
+        {!ANDROID_FREE_WITH_ADS && <Text style={{ color: C.dim, fontSize: 12, textAlign: 'center', lineHeight: 17 }}>Weekly, Monthly, and Yearly Pro include a 7-day free trial, then renew automatically at the price shown on the Pro screen until you cancel. Cancel any time in your Apple ID or Google Play subscription settings, at least 24 hours before the period ends. Lifetime is a one-time purchase and does not renew.</Text>}
         <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 8 }}>
           <Pressable onPress={() => Linking.openURL(TERMS_URL)} hitSlop={8}><Text style={{ color: C.accent, fontSize: 12, fontWeight: '700' }}>Terms of Use</Text></Pressable>
           <Text style={{ color: C.dim, fontSize: 12 }}>  ·  </Text>
@@ -129,11 +130,11 @@ export default function App() {
           <Text style={s.lab}>{a.label || 'Alarm'} · {a.missions.length} mission{a.missions.length === 1 ? '' : 's'}{a.enabled ? ' · ' + nextRing(a) : ''}</Text></View>
         <Switch value={a.enabled} onValueChange={(v) => toggle(a, v)} trackColor={{ true: C.accent }} /></Pressable>)} />
     <View style={s.bar}>
-      <Pressable onPress={() => (pro ? openCustomerCenter() : void openPaywall())} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : ANDROID_FREE_WITH_ADS ? 'Remove ads' : 'Go Pro'}</Text></Pressable>
+      {!ANDROID_FREE_WITH_ADS && <Pressable onPress={() => (pro ? openCustomerCenter() : void openPaywall())} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>{pro ? 'Manage' : 'Go Pro'}</Text></Pressable>}
       <Pressable onPress={() => setEditing({ a: blank(), isNew: true })} style={s.fab}><Text style={{ fontSize: 34, color: '#1a1200', fontWeight: '800' }}>+</Text></Pressable>
-      <Pressable onPress={onRestore} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>Restore</Text></Pressable></View>
+      {!ANDROID_FREE_WITH_ADS && <Pressable onPress={onRestore} style={s.ghost}><Text style={{ color: C.text, fontWeight: '700' }}>Restore</Text></Pressable>}</View>
   </View>);
-  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{editor ?? home}</View><BannerSlot />{manualPaywall ? <View style={StyleSheet.absoluteFill}><Paywall onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
+  return <View style={{ flex: 1 }}><View style={{ flex: 1 }}>{editor ?? home}</View><BannerSlot />{manualPaywall && !ANDROID_FREE_WITH_ADS ? <View style={StyleSheet.absoluteFill}><Paywall onClose={() => closeManual(false)} onUnlocked={() => { setPro(true); closeManual(true); }} /></View> : null}</View>;
 }
 const s = StyleSheet.create({ c: { flex: 1, backgroundColor: C.bg, paddingTop: 70, paddingHorizontal: 20 }, h: { color: C.text, fontSize: 34, fontWeight: '900' }, sub: { color: C.accent, marginBottom: 16, fontWeight: '700' },
   warn: { color: C.accent2, marginBottom: 12 }, card: { backgroundColor: C.card, borderRadius: 20, padding: 18, marginBottom: 12, flexDirection: 'row', alignItems: 'center' },

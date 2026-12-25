@@ -31,7 +31,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
       </Pressable>
       <Text style={s.emoji}>{step.emoji}</Text>
       <Text style={s.title}>{step.title}</Text>
-      <Text style={s.body}>{ANDROID_FREE_WITH_ADS ? step.body.replace(' Alarm Klock does not show ads.', ' Free with ads; Pro removes them.') : step.body}</Text>
+      <Text style={s.body}>{ANDROID_FREE_WITH_ADS ? step.body.replace(' Alarm Klock does not show ads.', ' Alarm Klock is free, supported by ads.') : step.body}</Text>
       <View style={s.dots}>
         {ONBOARDING_STEPS.map((item, i) => <View key={item.key} style={[s.dot, i === index && s.dotOn]} />)}
       </View>
